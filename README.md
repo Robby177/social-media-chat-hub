@@ -1,78 +1,103 @@
-# Social Media Chat Hub
+# Social Hub — Unified Inbox
 
-A starter unified inbox for **WhatsApp Business Platform**, **Facebook Messenger**, and **Telegram**. It includes a web dashboard, webhook receivers, outbound messaging routes, SQLite message history, and optional AI auto-replies.
+Social Hub is a responsive multi-user messaging dashboard for teams and small businesses. It brings customer conversations into one workspace and supports saved keyword replies with an optional AI fallback.
 
-## Important limitations
+## Current features
 
-- This is a starter application, not a finished connection to your personal social accounts.
-- WhatsApp and Messenger require eligible Meta business assets, app setup, permissions, tokens, and webhook subscriptions. Personal-account scraping or unofficial automation is not supported.
-- Telegram integration uses a Telegram bot. A bot can only message people who have started it (or otherwise made the bot available to the chat).
-- Instagram messaging is not wired in this first version; it requires an eligible professional account and Meta permissions.
-- AI auto-replies are disabled by default. Test carefully and disclose automation where appropriate.
-- Use the platform's messaging windows, consent rules, templates, and policies. Do not send unsolicited bulk messages.
+- Email/password registration and login with salted scrypt password hashes.
+- Private user workspaces: message history, reply rules, channel connections and AI context are scoped to the signed-in user.
+- SQLite persistence for application data and login sessions.
+- Encrypted provider tokens using AES-256-GCM.
+- Connect and disconnect one Telegram bot, WhatsApp Business number and Facebook Page per user.
+- Telegram webhook registration is configured automatically when a bot is connected.
+- Meta webhook routing maps Facebook Page and WhatsApp phone-number events to the correct connected workspace.
+- Unified inbox, manual replies, responsive layout and keyword automation.
+- Optional OpenAI fallback replies, disabled unless explicitly enabled.
 
-## Run locally
+## Requirements
 
-1. Install Node.js 20 or newer.
-2. Copy `.env.example` to `.env`.
-3. Set a strong `SESSION_SECRET` and `DASHBOARD_PASSWORD`.
-4. Run:
+- Node.js 20 or newer.
+- A public HTTPS deployment URL for live provider webhooks.
+- A random 32-byte encryption key and a strong session secret.
+- Telegram bot token from the official BotFather for Telegram.
+- Meta app, Page access token and/or WhatsApp Business Platform access token for Meta channels.
+
+## Local setup
+
+1. Clone this repository and install dependencies:
 
 ```bash
 npm install
+```
+
+2. Copy `.env.example` to `.env`.
+3. Set `SESSION_SECRET` to at least 32 random characters.
+4. Generate a random 32-byte key and encode it as 64 hexadecimal characters for `TOKEN_ENCRYPTION_KEY`. Example:
+
+```bash
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+```
+
+5. Set `OWNER_EMAIL` and `DASHBOARD_PASSWORD` before first startup if you want a bootstrap owner account. The owner is created only when no user exists. Other users can register from the sign-in screen.
+6. Start the application:
+
+```bash
 npm start
 ```
 
-5. Open http://localhost:3000 and sign in with your dashboard password.
+Open `http://localhost:3000`.
 
-## Configure channels
+## Connect Telegram
 
-### Telegram
+1. Create a bot using Telegram's official BotFather.
+2. Deploy Social Hub to a public HTTPS URL and set `APP_BASE_URL` to that exact origin.
+3. Sign in, open **Channels**, and paste the bot token into the Telegram connection form.
+4. The app validates the token, encrypts it, stores it for the current user and registers a unique webhook URL with Telegram.
+5. A customer must start the bot before it can message them.
 
-1. Create a bot using Telegram's official BotFather and copy its token into `TELEGRAM_BOT_TOKEN`.
-2. Deploy the app at a public HTTPS URL.
-3. Set the webhook (replace placeholders):
+## Connect WhatsApp Business
+
+1. Create a Meta app and configure the WhatsApp Business Platform product.
+2. Obtain an access token with the required WhatsApp permissions and your Phone Number ID.
+3. In Social Hub, open **Channels**, enter the Phone Number ID and access token, and connect.
+4. In the Meta developer dashboard, configure the webhook callback as `https://YOUR_DOMAIN/webhooks/meta`, set the same `META_VERIFY_TOKEN` value, and subscribe to the WhatsApp messages webhook field.
+5. Set `META_APP_SECRET` so incoming webhook payloads can be checked using Meta's SHA-256 signature.
+
+## Connect Facebook Messenger
+
+1. Create a Meta app, configure Messenger and select the Facebook Page you administer.
+2. Obtain a Page access token with the required messaging permissions.
+3. In Social Hub, open **Channels** and paste the Page access token into the Messenger connection form.
+4. Configure the Meta webhook callback as `https://YOUR_DOMAIN/webhooks/meta`, use the same `META_VERIFY_TOKEN`, and subscribe the Page to the required Messenger message events.
+5. Set `META_APP_SECRET` for webhook signature verification.
+
+## Instagram
+
+Instagram messaging is not connected in this release. It requires an eligible Instagram professional account, linked Meta assets, the appropriate Meta API product, permissions and webhook subscriptions. The dashboard labels this honestly as not yet available.
+
+## Reply automation
+
+- Create a rule with a name, comma-separated trigger keywords, a reply and a channel.
+- Any matching keyword can trigger the saved reply.
+- Keyword rules are checked before AI.
+- To enable automation, set `AUTO_REPLY_ENABLED=true` in the server environment.
+- AI fallback requires `OPENAI_API_KEY`. Set `AI_BUSINESS_CONTEXT` to verified business information; otherwise the assistant is instructed not to invent business facts.
+- Keep automation disabled while testing. Monitor conversations and provide a human handoff when a question needs judgement.
+
+## Security and deployment notes
+
+- Passwords are never stored in plain text.
+- Provider tokens are encrypted at rest. Keep `TOKEN_ENCRYPTION_KEY` private and back it up securely. Losing it makes stored provider tokens unrecoverable.
+- Sessions are stored in SQLite, not the in-memory Express session store.
+- Use HTTPS in production. Set `NODE_ENV=production`, a strong `SESSION_SECRET`, and `TOKEN_ENCRYPTION_KEY`.
+- Protect your database backups and environment variables. Never commit `.env`, access tokens or webhook secrets.
+- For larger production workloads, use managed PostgreSQL, a durable job queue, monitoring and automated backups.
+- Follow provider policies, consent requirements, messaging windows and template rules. Do not send unsolicited bulk messages or automate personal accounts through unofficial methods.
+
+## Checks
 
 ```bash
-curl -X POST "https://api.telegram.org/botYOUR_TOKEN/setWebhook" \
-  -H "content-type: application/json" \
-  -d '{"url":"https://YOUR_DOMAIN/webhooks/telegram","secret_token":"YOUR_TELEGRAM_WEBHOOK_SECRET"}'
+npm run check
 ```
 
-### WhatsApp and Facebook Messenger
-
-1. Create/configure a Meta app and the relevant WhatsApp Business / Facebook Page products.
-2. Set `META_PAGE_ACCESS_TOKEN`, `META_PHONE_NUMBER_ID` (WhatsApp), and `META_VERIFY_TOKEN`.
-3. Set the Meta webhook callback URL to `https://YOUR_DOMAIN/webhooks/meta` and use the same verify token.
-4. Subscribe to the required Messenger and WhatsApp webhook fields and complete Meta's required app review / business verification steps.
-
-This starter supports separate `WHATSAPP_ACCESS_TOKEN` and `META_PAGE_ACCESS_TOKEN` values (WhatsApp falls back to the Meta token if its dedicated token is blank). Set `META_APP_SECRET` so incoming Meta webhooks are checked against their SHA-256 signature. Set `TELEGRAM_WEBHOOK_SECRET` and register it with Telegram when configuring the webhook. In production, use persistent session storage, durable job processing, managed database backups, and provider-specific permission/error handling.
-
-## AI replies
-
-Set `OPENAI_API_KEY`, optionally set `OPENAI_MODEL`, and set `AUTO_REPLY_ENABLED=true` only after testing. Add verified facts about your business to `AI_BUSINESS_CONTEXT`; without it, the assistant is instructed not to invent prices, hours, stock, delivery dates, or policies. Enabled keyword rules are checked before AI. If no rule matches, AI replies only when an API key is configured. A human should monitor conversations and take over when needed.
-
-## Deployment
-
-Deploy to a Node.js host that supports persistent storage (the SQLite database is stored in `messages.db`). For production, use managed PostgreSQL, a persistent session store, HTTPS, webhook signature validation, secret management, backups, monitoring, and access controls. Do not commit `.env` or real tokens to GitHub.
-
-## Pre-written reply rules
-
-Sign in to the dashboard and use the **Pre-written replies** section to add rules. Enter a rule name, comma-separated keywords, a reply, and a channel (or All channels). When an incoming message contains one of the keywords, the matching enabled rule is sent first. If no rule matches, the app uses the AI fallback when `OPENAI_API_KEY` is configured. If no AI key is configured, unmatched messages are simply stored for a human to answer.
-
-Set `AUTO_REPLY_ENABLED=true` in the server environment to activate both rule-based and AI replies. Keep it set to `false` while testing your channel connections and reply wording.
-
-
-## Automatic reply reliability
-
-- Inbound event claiming and message persistence run in one SQLite transaction. If persistence fails, the event claim rolls back so a later webhook retry is not silently discarded.
-- The dashboard avoids overlapping inbox refresh requests and displays whether automation is off, rules-only, or rules plus AI.
-- `npm run check` runs Node's syntax checker against the backend and browser JavaScript.
-- Production startup now refuses weak or missing `SESSION_SECRET` and `DASHBOARD_PASSWORD` values (minimum 16 characters).
-
-- Inbound webhook message IDs are recorded so repeated provider webhook deliveries do not trigger duplicate replies.
-- Webhook events are acknowledged quickly, and individual inbound messages are processed with error isolation.
-- AI replies use recent conversation history, a conservative support prompt, short response limits, and request timeouts.
-- Keyword rules are matched case-insensitively; comma-separated keywords are alternatives. The first matching enabled rule in creation order wins.
-- Auto-replies are only sent when `AUTO_REPLY_ENABLED=true`. Leave this off until each channel and reply has been tested.
-- Configure webhook secrets before production. If `META_APP_SECRET` is unset, Meta signature verification is only bypassed outside production; production requests are rejected.
+The check script validates backend and browser JavaScript syntax.
