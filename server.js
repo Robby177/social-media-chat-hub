@@ -337,8 +337,8 @@ app.post("/api/connections/telegram", requireAuth, async (req, res) => {
     const webhookSecret = crypto.randomBytes(24).toString("hex");
     const base = String(process.env.APP_BASE_URL || "").replace(/\/+$/, "");
     if (!base.startsWith("https://")) throw new Error("Set APP_BASE_URL to your public HTTPS website address before connecting Telegram.");
-    await telegramRequest(token, "setWebhook", { url: base + "/webhooks/telegram/" + webhookPath, secret_token: webhookSecret, allowed_updates: ["message"] });
     const encryptedToken = encrypt(token);
+    await telegramRequest(token, "setWebhook", { url: base + "/webhooks/telegram/" + webhookPath, secret_token: webhookSecret, allowed_updates: ["message"] });
     db.prepare("INSERT INTO channel_connections(user_id,platform,account_id,display_name,encrypted_token,webhook_path,webhook_secret) VALUES (?,?,?,?,?,?,?)")
       .run(req.session.userId, "telegram", String(me.result.id), "@" + (me.result.username || me.result.first_name || "Telegram bot"), encryptedToken, webhookPath, webhookSecret);
     res.status(201).json({ ok: true, connection: { platform: "telegram", displayName: "@" + (me.result.username || me.result.first_name || "Telegram bot") } });
