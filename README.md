@@ -102,6 +102,25 @@ Instagram's messaging API only allows replies within the platform's permitted me
 - For larger production workloads, use managed PostgreSQL, a durable job queue, monitoring and automated backups.
 - Follow provider policies, consent requirements, messaging windows and template rules. Do not send unsolicited bulk messages or automate personal accounts through unofficial methods.
 
+## Deploy to Render
+
+This repository includes a Render Blueprint in `render.yaml`.
+
+1. Push or merge this branch into `main` on GitHub.
+2. In Render, choose **New → Blueprint**, connect the `Robby177/social-media-chat-hub` repository, and select the branch containing `render.yaml`.
+3. Review the web service and its persistent disk. The disk is important: SQLite data and encrypted channel credentials must survive restarts and deploys. A persistent disk requires a paid Render web-service plan; do not remove it while using SQLite.
+4. During Blueprint setup, enter a secure `TOKEN_ENCRYPTION_KEY` (64 hexadecimal characters generated with the command below), `META_VERIFY_TOKEN`, and `META_APP_SECRET` when you are ready to enable Meta webhooks. Keep these values private.
+5. After the first deploy, copy the Render service URL into `APP_BASE_URL` including `https://`, save the environment variable, and redeploy.
+6. Open the service URL, register your account, and test sign-in, inbox, and each channel separately. Keep `AUTO_REPLY_ENABLED=false` until real-provider tests are complete.
+
+Generate the encryption key locally:
+
+```bash
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+```
+
+Render health check: `/health`. The service uses `/var/data/messages.db` on its persistent disk. Do not use multiple web instances with this SQLite setup. For horizontal scaling, migrate to managed PostgreSQL and shared session storage first.
+
 ## Checks
 
 ```bash
