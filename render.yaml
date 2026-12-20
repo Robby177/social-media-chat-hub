@@ -2,6 +2,7 @@ services:
   - type: web
     name: social-media-chat-hub
     runtime: node
+    region: frankfurt
     plan: 0.5c-512mb
     buildCommand: npm install
     preDeployCommand: npm test
