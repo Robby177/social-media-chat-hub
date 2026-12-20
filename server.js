@@ -16,7 +16,7 @@ db.pragma("busy_timeout = 5000");
 db.pragma("foreign_keys = ON");
 
 db.exec(String.raw`
-  CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE COLLATE NOCASE, password_hash TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')));
+  CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE COLLATE NOCASE, password_hash TEXT NOT NULL, auto_reply_enabled INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')));
   CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, platform TEXT NOT NULL, contact_id TEXT NOT NULL, contact_name TEXT, direction TEXT NOT NULL CHECK(direction IN ('inbound','outbound')), body TEXT NOT NULL, external_id TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')));
   CREATE TABLE IF NOT EXISTS reply_rules (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, keywords TEXT NOT NULL, reply TEXT NOT NULL, platform TEXT NOT NULL DEFAULT 'all', enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now')));
   CREATE TABLE IF NOT EXISTS processed_events (platform TEXT NOT NULL, external_id TEXT NOT NULL, processed_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY(platform, external_id));
@@ -58,6 +58,7 @@ function addColumnIfMissing(table, column, definition) {
   const columns = db.prepare("PRAGMA table_info(" + table + ")").all();
   if (!columns.some(row => row.name === column)) db.exec("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
 }
+addColumnIfMissing("users", "auto_reply_enabled", "INTEGER NOT NULL DEFAULT 0");
 addColumnIfMissing("messages", "user_id", "INTEGER REFERENCES users(id)");
 addColumnIfMissing("reply_rules", "user_id", "INTEGER REFERENCES users(id)");
 addColumnIfMissing("processed_events", "user_id", "INTEGER");
@@ -206,6 +207,8 @@ async function aiReply(userId, platform, contactId) {
 }
 async function processAutoReply(userId, platform, contactId, body) {
   if (process.env.AUTO_REPLY_ENABLED !== "true") return;
+  const preferences = db.prepare("SELECT auto_reply_enabled FROM users WHERE id=?").get(userId);
+  if (!preferences?.auto_reply_enabled) return;
   const key = userId + ":" + platform + ":" + contactId;
   const previous = queues.get(key) || Promise.resolve();
   const current = previous.catch(() => {}).then(async () => {
@@ -287,7 +290,15 @@ app.post("/api/login", (req, res) => {
 });
 app.post("/api/logout", (req, res) => req.session.destroy(() => res.json({ ok: true })));
 app.get("/api/session", (req, res) => res.json({ authenticated: Boolean(req.session?.userId), email: req.session?.email || null }));
-app.get("/api/health", (req, res) => res.json({ ok: true, autoRepliesEnabled: process.env.AUTO_REPLY_ENABLED === "true", aiConfigured: Boolean(openai) }));
+app.get("/api/health", requireAuth, (req, res) => {
+  const preferences = db.prepare("SELECT auto_reply_enabled FROM users WHERE id=?").get(req.session.userId);
+  res.json({ ok: true, autoRepliesEnabled: Boolean(preferences?.auto_reply_enabled) && process.env.AUTO_REPLY_ENABLED === "true", userEnabled: Boolean(preferences?.auto_reply_enabled), masterEnabled: process.env.AUTO_REPLY_ENABLED === "true", aiConfigured: Boolean(openai) });
+});
+app.patch("/api/settings/automation", requireAuth, (req, res) => {
+  if (typeof req.body?.enabled !== "boolean") return res.status(400).json({ error: "Enabled must be true or false." });
+  db.prepare("UPDATE users SET auto_reply_enabled=? WHERE id=?").run(req.body.enabled ? 1 : 0, req.session.userId);
+  res.json({ enabled: req.body.enabled, masterEnabled: process.env.AUTO_REPLY_ENABLED === "true" });
+});
 app.get("/api/messages", requireAuth, (req, res) => {
   const rows = db.prepare("SELECT * FROM messages WHERE user_id=? ORDER BY id DESC LIMIT 300").all(req.session.userId);
   res.json(rows.reverse());
