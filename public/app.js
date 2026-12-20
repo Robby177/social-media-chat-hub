@@ -9,7 +9,7 @@ async function api(url, options = {}) {
   if (!response.ok) throw new Error(data.error || "Request failed");
   return data;
 }
-function showApp() { $("login-screen").hidden = true; $("app-screen").hidden = false; loadMessages(); }
+function showApp() { $("login-screen").hidden = true; $("app-screen").hidden = false; loadMessages(); loadRules(); }
 async function checkSession() { try { const s = await api("/api/session"); if (s.authenticated) showApp(); } catch {} }
 $("login-form").addEventListener("submit", async (e) => {
   e.preventDefault(); $("login-error").textContent = "";
@@ -55,3 +55,30 @@ $("send-form").addEventListener("submit", async (e) => {
 });
 checkSession();
 setInterval(() => { if (!$("app-screen").hidden) loadMessages(); }, 15000);
+
+
+async function loadRules() {
+  try {
+    const rules = await api("/api/reply-rules");
+    $("rules-list").innerHTML = "";
+    if (!rules.length) { $("rules-list").innerHTML = '<p class="empty">No rules yet. Add a keyword rule above.</p>'; return; }
+    rules.forEach(rule => {
+      const item = document.createElement("div"); item.className = "rule-chip";
+      const label = document.createElement("span"); label.textContent = rule.name + " · " + rule.platform + " · " + rule.keywords;
+      const toggle = document.createElement("button"); toggle.textContent = rule.enabled ? "Enabled" : "Disabled";
+      toggle.addEventListener("click", async () => { await api("/api/reply-rules/" + rule.id, {method:"PATCH",body:JSON.stringify({enabled:!rule.enabled})}); loadRules(); });
+      const del = document.createElement("button"); del.className = "delete"; del.textContent = "Delete";
+      del.addEventListener("click", async () => { if (confirm("Delete this reply rule?")) { await api("/api/reply-rules/" + rule.id, {method:"DELETE"}); loadRules(); } });
+      item.append(label,toggle,del); $("rules-list").append(item);
+    });
+  } catch (err) { $("rules-list").textContent = err.message; }
+}
+$("rule-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    await api("/api/reply-rules", {method:"POST",body:JSON.stringify({
+      name:$("rule-name").value, keywords:$("rule-keywords").value, reply:$("rule-reply").value, platform:$("rule-platform").value
+    })});
+    $("rule-form").reset(); await loadRules();
+  } catch (err) { alert(err.message); }
+});
