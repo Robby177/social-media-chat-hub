@@ -427,7 +427,6 @@ app.post("/api/connections/instagram", requireAuth, async (req, res) => {
     const profile = await metaRequest("https://graph.instagram.com/" + graphVersion + "/me?fields=user_id,username", token);
     const verifiedInstagramId = String(profile.user_id || profile.id || "");
     if (verifiedInstagramId !== instagramUserId) throw new Error("The Instagram account ID does not match the token.");
-    await metaRequest("https://graph.instagram.com/" + graphVersion + "/" + encodeURIComponent(instagramUserId) + "/subscribed_apps?subscribed_fields=messages", token, { method: "POST" });
     db.prepare("INSERT INTO channel_connections(user_id,platform,account_id,display_name,encrypted_token,metadata_json) VALUES (?,?,?,?,?,?)")
       .run(req.session.userId, "instagram", instagramUserId, "@" + (profile.username || instagramUserId), encrypt(token), JSON.stringify({ instagramUserId }));
     res.status(201).json({ ok: true, connection: { platform: "instagram", displayName: "@" + (profile.username || instagramUserId) } });
