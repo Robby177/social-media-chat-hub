@@ -133,6 +133,15 @@ function requireAuth(req, res, next) {
   if (req.session?.userId) return next();
   return res.status(401).json({ error: "Please sign in to continue." });
 }
+
+function requireAdmin(req, res, next) {
+  const adminEmail = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+  const sessionEmail = String(req.session?.email || "").trim().toLowerCase();
+  if (!adminEmail || !req.session?.userId || !sessionEmail || sessionEmail !== adminEmail) {
+    return res.status(req.session?.userId ? 403 : 401).json({ error: "Administrator access required." });
+  }
+  return next();
+}
 function verifyMetaSignature(req) {
   const secret = process.env.META_APP_SECRET;
   if (!secret) return process.env.NODE_ENV !== "production";
@@ -311,6 +320,27 @@ app.post("/api/login", (req, res) => {
 app.post("/api/logout", (req, res) => req.session.destroy(() => res.json({ ok: true })));
 app.get("/api/session", (req, res) => res.json({ authenticated: Boolean(req.session?.userId), email: req.session?.email || null }));
 app.get("/health", (req, res) => res.status(200).json({ ok: true, service: "social-media-chat-hub" }));
+app.get("/admin", (req, res) => {
+  const adminEmail = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+  const sessionEmail = String(req.session?.email || "").trim().toLowerCase();
+  if (!req.session?.userId) return res.redirect("/");
+  if (!adminEmail || sessionEmail !== adminEmail) return res.status(403).send("Administrator access required.");
+  return res.sendFile(path.join(__dirname, "admin.html"));
+});
+app.get("/api/admin/overview", requireAdmin, (req, res) => {
+  const users = db.prepare("SELECT id,email,created_at,auto_reply_enabled FROM users ORDER BY id DESC LIMIT 200").all();
+  const channels = db.prepare("SELECT c.id,c.user_id,u.email,c.platform,c.display_name,c.status,c.created_at FROM channel_connections c JOIN users u ON u.id=c.user_id ORDER BY c.created_at DESC LIMIT 200").all();
+  const totals = {
+    users: db.prepare("SELECT COUNT(*) AS count FROM users").get().count,
+    messages: db.prepare("SELECT COUNT(*) AS count FROM messages").get().count,
+    inbound: db.prepare("SELECT COUNT(*) AS count FROM messages WHERE direction='inbound'").get().count,
+    outbound: db.prepare("SELECT COUNT(*) AS count FROM messages WHERE direction='outbound'").get().count,
+    channels: db.prepare("SELECT COUNT(*) AS count FROM channel_connections").get().count,
+    activeAutomations: db.prepare("SELECT COUNT(*) AS count FROM users WHERE auto_reply_enabled=1").get().count
+  };
+  const recentMessages = db.prepare("SELECT m.id,u.email,m.platform,m.direction,m.created_at FROM messages m LEFT JOIN users u ON u.id=m.user_id ORDER BY m.id DESC LIMIT 12").all();
+  res.json({ totals, users, channels, recentMessages, adminEmail: String(process.env.ADMIN_EMAIL).trim().toLowerCase() });
+});
 app.get("/api/health", requireAuth, (req, res) => {
   const preferences = db.prepare("SELECT auto_reply_enabled FROM users WHERE id=?").get(req.session.userId);
   res.json({ ok: true, autoRepliesEnabled: Boolean(preferences?.auto_reply_enabled) && process.env.AUTO_REPLY_ENABLED === "true", userEnabled: Boolean(preferences?.auto_reply_enabled), masterEnabled: process.env.AUTO_REPLY_ENABLED === "true", aiConfigured: Boolean(openai) });
