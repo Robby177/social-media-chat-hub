@@ -45,7 +45,8 @@ test("application smoke tests", { concurrency: false }, async t => {
       SESSION_SECRET: "test-session-secret-with-more-than-32-characters",
       TOKEN_ENCRYPTION_KEY: "a".repeat(64),
       AUTO_REPLY_ENABLED: "false",
-      OPENAI_API_KEY: ""
+      OPENAI_API_KEY: "",
+      ADMIN_EMAIL: "admin@example.test"
     },
     stdio: "ignore"
   });
@@ -140,6 +141,35 @@ test("application smoke tests", { concurrency: false }, async t => {
 
     const ownerRules = await request("/api/reply-rules", {}, userACookie);
     assert.equal((await ownerRules.json())[0].enabled, 1);
+  });
+
+  await t.test("restricts the admin portal and overview to the configured admin", async () => {
+    const anonymousPage = await request("/admin", { redirect: "manual" });
+    assert.equal(anonymousPage.status, 302);
+    const anonymousApi = await request("/api/admin/overview");
+    assert.equal(anonymousApi.status, 401);
+
+    const regularPage = await request("/admin", { redirect: "manual" }, userACookie);
+    assert.equal(regularPage.status, 403);
+    const regularApi = await request("/api/admin/overview", {}, userACookie);
+    assert.equal(regularApi.status, 403);
+
+    const adminRegister = await request("/api/register", {
+      method: "POST",
+      body: JSON.stringify({ email: "admin@example.test", password: "admin-secure-password-123" })
+    });
+    assert.equal(adminRegister.status, 201);
+    const adminCookie = sessionCookie(adminRegister);
+    const adminPage = await request("/admin", {}, adminCookie);
+    assert.equal(adminPage.status, 200);
+    assert.match(await adminPage.text(), /Workspace overview/);
+    const overview = await request("/api/admin/overview", {}, adminCookie);
+    assert.equal(overview.status, 200);
+    const data = await overview.json();
+    assert.equal(data.adminEmail, "admin@example.test");
+    assert.equal(data.totals.users, 3);
+    assert.ok(Array.isArray(data.channels));
+    assert.ok(Array.isArray(data.recentMessages));
   });
 
   await t.test("validates reply rules and automation settings", async () => {
