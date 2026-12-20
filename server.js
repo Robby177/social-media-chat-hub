@@ -370,6 +370,7 @@ app.post("/api/connections/meta", requireAuth, async (req, res) => {
   const platform = String(req.body?.platform || "");
   const token = String(req.body?.token || "").trim();
   const phoneNumberId = String(req.body?.phoneNumberId || "").trim();
+  const suppliedWabaId = String(req.body?.wabaId || "").trim();
   if (!["messenger", "whatsapp"].includes(platform) || !token) return res.status(400).json({ error: "Choose Messenger or WhatsApp and provide its access token." });
   try {
     let accountId, displayName, metadata = {};
@@ -384,12 +385,11 @@ app.post("/api/connections/meta", requireAuth, async (req, res) => {
       const phone = await metaRequest("https://graph.facebook.com/" + graphVersion + "/" + encodeURIComponent(phoneNumberId) + "?fields=id,display_phone_number,verified_name,whatsapp_business_account", token);
       accountId = String(phone.id); displayName = phone.verified_name || phone.display_phone_number || "WhatsApp Business";
       metadata.phoneNumberId = accountId;
-      metadata.wabaId = phone.whatsapp_business_account?.id || null;
-      if (metadata.wabaId) {
-        await metaRequest("https://graph.facebook.com/" + graphVersion + "/" + encodeURIComponent(metadata.wabaId) + "/subscribed_apps", token, { method: "POST" });
-      } else {
-        throw new Error("Meta did not return the WhatsApp Business Account ID. Check the token permissions and Phone Number ID.");
-      }
+      metadata.wabaId = phone.whatsapp_business_account?.id || suppliedWabaId;
+      if (!metadata.wabaId || !/^\\d{5,30}$/.test(metadata.wabaId)) throw new Error("Enter your WhatsApp Business Account ID (WABA ID).");
+      const waba = await metaRequest("https://graph.facebook.com/" + graphVersion + "/" + encodeURIComponent(metadata.wabaId) + "?fields=id", token);
+      if (String(waba.id) !== String(metadata.wabaId)) throw new Error("The WhatsApp Business Account ID does not match this access token.");
+      await metaRequest("https://graph.facebook.com/" + graphVersion + "/" + encodeURIComponent(metadata.wabaId) + "/subscribed_apps", token, { method: "POST" });
     }
     db.prepare("INSERT INTO channel_connections(user_id,platform,account_id,display_name,encrypted_token,metadata_json) VALUES (?,?,?,?,?,?)")
       .run(req.session.userId, platform, accountId, displayName, encrypt(token), JSON.stringify(metadata));
