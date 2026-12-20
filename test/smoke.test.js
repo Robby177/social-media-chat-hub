@@ -73,6 +73,7 @@ test("application smoke tests", { concurrency: false }, async t => {
   await t.test("protects workspace APIs from unauthenticated access", async () => {
     const response = await request("/api/messages");
     assert.equal(response.status, 401);
+    assert.equal(response.headers.get("cache-control"), "no-store");
   });
 
   let userACookie;
