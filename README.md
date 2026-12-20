@@ -124,7 +124,7 @@ Render health check: `/health`. The service uses `/var/data/messages.db` on its 
 ## Checks
 
 ```bash
-npm run check
+npm test
 ```
 
-The check script validates backend and browser JavaScript syntax.
+The test command checks backend and browser JavaScript syntax, starts an isolated test server with a temporary SQLite database, and exercises health checks, authentication, workspace data isolation, reply-rule validation, automation settings and logout. It does not replace live provider testing with real Telegram and Meta accounts.
