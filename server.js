@@ -194,20 +194,17 @@ async function sendReply(userId, platform, contactId, text) {
 const openai = process.env.OPENAI_API_KEY ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 20000, maxRetries: 1 }) : null;
 const queues = new Map();
 function keywordMatches(message, keyword) {
-  const phrase = normalizeText(keyword).replace(/\\s+/g, " ");
-  if (!phrase) return false;
-  const escaped = phrase.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\function matchingRule(userId, platform, body) {
-  const normalized = normalizeText(body);
-  return db.prepare("SELECT * FROM reply_rules WHERE user_id=? AND enabled=1 AND (platform='all' OR platform=?) ORDER BY id ASC")
-    .all(userId, platform).find(rule => rule.keywords.split(",").map(normalizeText).filter(Boolean).some(word => normalized.includes(word))) || null;
-}
-");
-  return new RegExp("(^|[^\\\\p{L}\\\\p{N}])" + escaped + "(?=$|[^\\\\p{L}\\\\p{N}])", "u").test(message);
+  const target = normalizeText(keyword).match(/[\p{L}\p{N}]+/gu) || [];
+  const words = normalizeText(message).match(/[\p{L}\p{N}]+/gu) || [];
+  if (!target.length || target.length > words.length) return false;
+  for (let index = 0; index <= words.length - target.length; index += 1) {
+    if (target.every((word, offset) => words[index + offset] === word)) return true;
+  }
+  return false;
 }
 function matchingRule(userId, platform, body) {
-  const normalized = normalizeText(body).replace(/\\s+/g, " ");
   return db.prepare("SELECT * FROM reply_rules WHERE user_id=? AND enabled=1 AND (platform='all' OR platform=?) ORDER BY id ASC")
-    .all(userId, platform).find(rule => rule.keywords.split(",").some(word => keywordMatches(normalized, word))) || null;
+    .all(userId, platform).find(rule => rule.keywords.split(",").some(word => keywordMatches(body, word))) || null;
 }
 async function aiReply(userId, platform, contactId) {
   if (!openai) return null;
