@@ -78,7 +78,7 @@ Open `http://localhost:3000`.
 3. Configure the Instagram login permissions, including `instagram_business_basic` and `instagram_business_manage_messages`. Complete App Review / Advanced Access requirements before onboarding accounts outside app roles.
 4. Generate an access token for the Instagram professional account and find its Instagram User ID from the Instagram API account/profile information.
 5. In Social Hub, open **Channels**, enter the Instagram User ID and its Instagram access token, then connect.
-6. In the Meta app dashboard, configure the Instagram webhook callback as `https://YOUR_DOMAIN/webhooks/meta`, use the same `META_VERIFY_TOKEN`, and subscribe to the `messages` field for the Instagram object.
+6. In the Meta app dashboard, configure the Instagram webhook callback as `https://YOUR_DOMAIN/webhooks/meta`, use the same `META_VERIFY_TOKEN`, and subscribe to the `messages` field for the Instagram object in the Meta App Dashboard; the app-level webhook subscription is configured there, not with the Page `subscribed_apps?subscribed_fields` API call.
 7. Set `META_APP_SECRET` in the server environment so webhook signatures are verified.
 
 Instagram's messaging API only allows replies within the platform's permitted messaging window and to people who have initiated a conversation with the professional account. Follow Meta's current messaging policies and permissions.
