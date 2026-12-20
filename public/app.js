@@ -117,15 +117,15 @@ function renderConnections() {
         disconnect = document.createElement("button");
         disconnect.type = "button";
         disconnect.className = "btn btn-outline btn-wide disconnect-channel";
-        disconnect.textContent = "Disconnect account";
-        disconnect.addEventListener("click", async () => {
-          if (!confirm("Disconnect " + connection.displayName + "?")) return;
-          disconnect.disabled = true;
-          try { await api("/api/connections/" + connection.id, { method: "DELETE" }); toast("Channel disconnected."); await loadConnections(); }
-          catch (error) { toast(error.message, true); disconnect.disabled = false; }
-        });
         card.append(disconnect);
       }
+      disconnect.textContent = "Disconnect account";
+      disconnect.onclick = async () => {
+        if (!confirm("Disconnect " + connection.displayName + "?")) return;
+        disconnect.disabled = true;
+        try { await api("/api/connections/" + connection.id, { method: "DELETE" }); toast("Channel disconnected."); await loadConnections(); }
+        catch (error) { toast(error.message, true); disconnect.disabled = false; }
+      };
       disconnect.hidden = false;
       const title = card.querySelector("h3");
       if (title) title.title = connection.displayName;
