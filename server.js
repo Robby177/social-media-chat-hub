@@ -63,10 +63,7 @@ db.exec(\`
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     UNIQUE(platform, account_id)
   );
-  CREATE INDEX IF NOT EXISTS idx_messages_user_time ON messages(user_id, created_at);
-  CREATE INDEX IF NOT EXISTS idx_rules_user_platform ON reply_rules(user_id, platform, enabled);
-  CREATE INDEX IF NOT EXISTS idx_connections_user ON channel_connections(user_id);
-\`);
+undefined\`);
 
 function addColumnIfMissing(table, column, definition) {
   const columns = db.prepare("PRAGMA table_info(" + table + ")").all();
@@ -75,6 +72,7 @@ function addColumnIfMissing(table, column, definition) {
 addColumnIfMissing("messages", "user_id", "INTEGER REFERENCES users(id)");
 addColumnIfMissing("reply_rules", "user_id", "INTEGER REFERENCES users(id)");
 addColumnIfMissing("processed_events", "user_id", "INTEGER");
+db.exec("CREATE INDEX IF NOT EXISTS idx_messages_user_time ON messages(user_id, created_at); CREATE INDEX IF NOT EXISTS idx_rules_user_platform ON reply_rules(user_id, platform, enabled); CREATE INDEX IF NOT EXISTS idx_connections_user ON channel_connections(user_id); CREATE UNIQUE INDEX IF NOT EXISTS idx_one_connection_per_platform_user ON channel_connections(user_id, platform);");
 
 const scrypt = (password, salt) => crypto.scryptSync(password, salt, 64).toString("hex");
 function hashPassword(password) {
