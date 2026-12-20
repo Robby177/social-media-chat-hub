@@ -2,6 +2,7 @@ const $ = (id) => document.getElementById(id);
 let messages = [];
 let activeKey = null;
 let conversations = [];
+let loadingMessages = false;
 const keyOf = (m) => m.platform + ":" + m.contact_id;
 async function api(url, options = {}) {
   const response = await fetch(url, { ...options, headers: { "content-type": "application/json", ...(options.headers || {}) } });
@@ -9,7 +10,13 @@ async function api(url, options = {}) {
   if (!response.ok) throw new Error(data.error || "Request failed");
   return data;
 }
-function showApp() { $("login-screen").hidden = true; $("app-screen").hidden = false; loadMessages(); loadRules(); }
+function showApp() { $("login-screen").hidden = true; $("app-screen").hidden = false; loadMessages(); loadRules(); loadHealth(); }
+async function loadHealth() {
+  try {
+    const health = await api("/api/health");
+    $("automation-state").textContent = health.autoRepliesEnabled ? (health.aiConfigured ? "Rules + AI" : "Rules only") : "Off";
+  } catch { $("automation-state").textContent = "Unknown"; }
+}
 async function checkSession() { try { const s = await api("/api/session"); if (s.authenticated) showApp(); } catch {} }
 $("login-form").addEventListener("submit", async (e) => {
   e.preventDefault(); $("login-error").textContent = "";
@@ -44,8 +51,11 @@ function selectConversation(key) {
   $("chat-messages").scrollTop = $("chat-messages").scrollHeight; renderList();
 }
 async function loadMessages() {
+  if (loadingMessages) return;
+  loadingMessages = true;
   try { messages = await api("/api/messages"); renderList(); if (activeKey && messages.some(m => keyOf(m) === activeKey)) selectConversation(activeKey); }
-  catch (err) { console.error(err); }
+  catch (err) { console.error("Could not refresh inbox:", err); }
+  finally { loadingMessages = false; }
 }
 $("send-form").addEventListener("submit", async (e) => {
   e.preventDefault(); if (!activeKey) return;
@@ -66,9 +76,9 @@ async function loadRules() {
       const item = document.createElement("div"); item.className = "rule-chip";
       const label = document.createElement("span"); label.textContent = rule.name + " · " + rule.platform + " · " + rule.keywords;
       const toggle = document.createElement("button"); toggle.textContent = rule.enabled ? "Enabled" : "Disabled";
-      toggle.addEventListener("click", async () => { await api("/api/reply-rules/" + rule.id, {method:"PATCH",body:JSON.stringify({enabled:!rule.enabled})}); loadRules(); });
+      toggle.addEventListener("click", async () => { toggle.disabled = true; try { await api("/api/reply-rules/" + rule.id, {method:"PATCH",body:JSON.stringify({enabled:!rule.enabled})}); await loadRules(); } catch (err) { alert(err.message); } finally { toggle.disabled = false; } });
       const del = document.createElement("button"); del.className = "delete"; del.textContent = "Delete";
-      del.addEventListener("click", async () => { if (confirm("Delete this reply rule?")) { await api("/api/reply-rules/" + rule.id, {method:"DELETE"}); loadRules(); } });
+      del.addEventListener("click", async () => { if (confirm("Delete this reply rule?")) { del.disabled = true; try { await api("/api/reply-rules/" + rule.id, {method:"DELETE"}); await loadRules(); } catch (err) { alert(err.message); } finally { del.disabled = false; } } });
       item.append(label,toggle,del); $("rules-list").append(item);
     });
   } catch (err) { $("rules-list").textContent = err.message; }
