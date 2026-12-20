@@ -65,6 +65,11 @@ Set `AUTO_REPLY_ENABLED=true` in the server environment to activate both rule-ba
 
 ## Automatic reply reliability
 
+- Inbound event claiming and message persistence run in one SQLite transaction. If persistence fails, the event claim rolls back so a later webhook retry is not silently discarded.
+- The dashboard avoids overlapping inbox refresh requests and displays whether automation is off, rules-only, or rules plus AI.
+- `npm run check` runs Node's syntax checker against the backend and browser JavaScript.
+- Production startup now refuses weak or missing `SESSION_SECRET` and `DASHBOARD_PASSWORD` values (minimum 16 characters).
+
 - Inbound webhook message IDs are recorded so repeated provider webhook deliveries do not trigger duplicate replies.
 - Webhook events are acknowledged quickly, and individual inbound messages are processed with error isolation.
 - AI replies use recent conversation history, a conservative support prompt, short response limits, and request timeouts.
