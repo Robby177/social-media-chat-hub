@@ -170,6 +170,32 @@ test("application smoke tests", { concurrency: false }, async t => {
     assert.equal(data.totals.users, 3);
     assert.ok(Array.isArray(data.channels));
     assert.ok(Array.isArray(data.recentMessages));
+
+    const selfSignOut = await request("/api/admin/users/3/sign-out", { method: "POST" }, adminCookie);
+    assert.equal(selfSignOut.status, 400);
+    const signedOut = await request("/api/admin/users/2/sign-out", { method: "POST" }, adminCookie);
+    assert.equal(signedOut.status, 200);
+    assert.equal((await signedOut.json()).email, "second@example.test");
+    const revokedSession = await request("/api/session", {}, userBCookie);
+    assert.equal((await revokedSession.json()).authenticated, false);
+
+    const suspended = await request("/api/admin/users/2/status", {
+      method: "PATCH", body: JSON.stringify({ status: "suspended", reason: "Repeated abuse" })
+    }, adminCookie);
+    assert.equal(suspended.status, 200);
+    const blockedLogin = await request("/api/login", {
+      method: "POST", body: JSON.stringify({ email: "second@example.test", password: "another-secure-password-2" })
+    });
+    assert.equal(blockedLogin.status, 401);
+
+    const restored = await request("/api/admin/users/2/status", {
+      method: "PATCH", body: JSON.stringify({ status: "active" })
+    }, adminCookie);
+    assert.equal(restored.status, 200);
+    const allowedLogin = await request("/api/login", {
+      method: "POST", body: JSON.stringify({ email: "second@example.test", password: "another-secure-password-2" })
+    });
+    assert.equal(allowedLogin.status, 200);
   });
 
   await t.test("validates reply rules and automation settings", async () => {
