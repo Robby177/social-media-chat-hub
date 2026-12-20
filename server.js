@@ -15,55 +15,14 @@ db.pragma("journal_mode = WAL");
 db.pragma("busy_timeout = 5000");
 db.pragma("foreign_keys = ON");
 
-db.exec(\`
-  CREATE TABLE IF NOT EXISTS users (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
-    password_hash TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-  CREATE TABLE IF NOT EXISTS messages (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
-    platform TEXT NOT NULL,
-    contact_id TEXT NOT NULL,
-    contact_name TEXT,
-    direction TEXT NOT NULL CHECK(direction IN ('inbound','outbound')),
-    body TEXT NOT NULL,
-    external_id TEXT,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-  CREATE TABLE IF NOT EXISTS reply_rules (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
-    name TEXT NOT NULL,
-    keywords TEXT NOT NULL,
-    reply TEXT NOT NULL,
-    platform TEXT NOT NULL DEFAULT 'all',
-    enabled INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-  );
-  CREATE TABLE IF NOT EXISTS processed_events (
-    platform TEXT NOT NULL,
-    external_id TEXT NOT NULL,
-    processed_at TEXT NOT NULL DEFAULT (datetime('now')),
-    PRIMARY KEY(platform, external_id)
-  );
-  CREATE TABLE IF NOT EXISTS sessions (sid TEXT PRIMARY KEY, sess TEXT NOT NULL, expires_at INTEGER NOT NULL);\n  CREATE INDEX IF NOT EXISTS idx_sessions_expiry ON sessions(expires_at);\n  CREATE TABLE IF NOT EXISTS channel_connections (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    platform TEXT NOT NULL,
-    account_id TEXT NOT NULL,
-    display_name TEXT NOT NULL,
-    encrypted_token TEXT NOT NULL,
-    metadata_json TEXT NOT NULL DEFAULT '{}',
-    webhook_path TEXT,
-    webhook_secret TEXT,
-    status TEXT NOT NULL DEFAULT 'connected',
-    created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    UNIQUE(platform, account_id)
-  );
-undefined\`);
+db.exec(String.raw`
+  CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE COLLATE NOCASE, password_hash TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')));
+  CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, platform TEXT NOT NULL, contact_id TEXT NOT NULL, contact_name TEXT, direction TEXT NOT NULL CHECK(direction IN ('inbound','outbound')), body TEXT NOT NULL, external_id TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')));
+  CREATE TABLE IF NOT EXISTS reply_rules (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, keywords TEXT NOT NULL, reply TEXT NOT NULL, platform TEXT NOT NULL DEFAULT 'all', enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now')));
+  CREATE TABLE IF NOT EXISTS processed_events (platform TEXT NOT NULL, external_id TEXT NOT NULL, processed_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY(platform, external_id));
+  CREATE TABLE IF NOT EXISTS sessions (sid TEXT PRIMARY KEY, sess TEXT NOT NULL, expires_at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS channel_connections (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, platform TEXT NOT NULL, account_id TEXT NOT NULL, display_name TEXT NOT NULL, encrypted_token TEXT NOT NULL, metadata_json TEXT NOT NULL DEFAULT '{}', webhook_path TEXT, webhook_secret TEXT, status TEXT NOT NULL DEFAULT 'connected', created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE(platform, account_id));
+`);
 
 class SQLiteSessionStore extends session.Store {
   constructor(database) { super(); this.db = database; }
