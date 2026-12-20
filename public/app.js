@@ -1,6 +1,9 @@
 const $ = (id) => document.getElementById(id);
 let messages = [];
 let connections = [];
+let conversationMetadata = new Map();
+let inboxFilter = "all";
+let channelFilter = "all";
 let activeKey = null;
 let currentView = "inbox";
 let authMode = "login";
@@ -82,7 +85,7 @@ document.querySelectorAll("[data-view]").forEach(button => button.addEventListen
 $("refresh").addEventListener("click", loadAll);
 
 async function loadAll() {
-  await Promise.allSettled([loadMessages(), loadConnections(), loadRules(), loadHealth(), loadAISettings()]);
+  await Promise.allSettled([loadMessages(), loadConnections(), loadRules(), loadHealth(), loadAISettings(), loadConversationMetadata()]);
 }
 async function loadHealth() {
   try {
@@ -171,19 +174,44 @@ async function loadMessages() {
   } catch (error) { console.error("Inbox refresh failed:", error); }
   finally { busy = false; }
 }
+function metadataFor(key) {
+  const split = key.indexOf(":");
+  const platform = key.slice(0, split);
+  const contactId = key.slice(split + 1);
+  return conversationMetadata.get(platform + ":" + contactId) || { isStarred: false, isArchived: false, notes: "" };
+}
+async function loadConversationMetadata() {
+  try {
+    const rows = await api("/api/conversations/metadata");
+    conversationMetadata = new Map(rows.map(row => [row.platform + ":" + row.contactId, row]));
+    renderConversations();
+    if (activeKey) updateConversationTools();
+  } catch (error) { console.error("Conversation metadata refresh failed:", error); }
+}
+async function updateConversationMetadata(key, changes) {
+  const split = key.indexOf(":");
+  const platform = key.slice(0, split);
+  const contactId = key.slice(split + 1);
+  await api("/api/conversations/" + encodeURIComponent(platform) + "/" + encodeURIComponent(contactId), { method: "PATCH", body: JSON.stringify(changes) });
+  await loadConversationMetadata();
+}
 function renderConversations() {
   const latest = new Map();
   messages.forEach(item => latest.set(keyOf(item), item));
   const search = ($("conversation-search").value || "").trim().toLowerCase();
-  const items = [...latest.entries()].map(([key, last]) => ({ key, last })).reverse()
-    .filter(({ last }) => !search || (last.contact_name + " " + last.contact_id + " " + last.body + " " + last.platform).toLowerCase().includes(search));
-  $("message-count").textContent = String(latest.size);
-  $("nav-inbox-count").textContent = String(latest.size);
+  const items = [...latest.entries()].map(([key, last]) => ({ key, last })).reverse().filter(({ key, last }) => {
+    const meta = metadataFor(key);
+    const matchesSearch = !search || (last.contact_name + " " + last.contact_id + " " + last.body + " " + last.platform).toLowerCase().includes(search);
+    const matchesStatus = inboxFilter === "archived" ? meta.isArchived : inboxFilter === "starred" ? meta.isStarred && !meta.isArchived : !meta.isArchived;
+    return matchesSearch && matchesStatus && (channelFilter === "all" || last.platform === channelFilter);
+  });
+  $("message-count").textContent = String(items.length);
+  $("nav-inbox-count").textContent = String([...latest.keys()].filter(key => !metadataFor(key).isArchived).length);
   $("conversation-items").innerHTML = "";
   if (!items.length) {
     const empty = document.createElement("div");
     empty.className = "empty-state";
-    empty.textContent = search ? "No conversations match your search." : "Your conversations will appear here after a channel receives a message.";
+    empty.textContent = search ? "No conversations match your search." : inboxFilter === "archived" ? "No archived conversations." : "No conversations match these filters.";
     $("conversation-items").append(empty);
     return;
   }
@@ -200,14 +228,61 @@ function renderConversations() {
     const preview = document.createElement("small");
     preview.textContent = (platformNames[last.platform] || last.platform) + " · " + last.body.slice(0, 48);
     info.append(name, preview);
+    const star = document.createElement("span");
+    star.className = "conversation-star";
+    star.textContent = metadataFor(key).isStarred ? "★" : "";
     const time = document.createElement("span");
     time.className = "conversation-time";
     time.textContent = new Date(last.created_at + " UTC").toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    button.append(avatar, info, time);
+    button.append(avatar, info, star, time);
     button.addEventListener("click", () => selectConversation(key));
     $("conversation-items").append(button);
   });
 }
+
+function updateConversationTools() {
+  if (!activeKey) return;
+  const meta = metadataFor(activeKey);
+  $("star-conversation").textContent = meta.isStarred ? "★ Starred" : "☆ Star";
+  $("archive-conversation").textContent = meta.isArchived ? "Restore" : "Archive";
+}
+$("inbox-filter").addEventListener("change", event => { inboxFilter = event.target.value; renderConversations(); });
+$("channel-filter").addEventListener("change", event => { channelFilter = event.target.value; renderConversations(); });
+$("star-conversation").addEventListener("click", async () => {
+  if (!activeKey) return;
+  try { await updateConversationMetadata(activeKey, { isStarred: !metadataFor(activeKey).isStarred }); toast("Star status updated."); }
+  catch (error) { toast(error.message, true); }
+});
+$("archive-conversation").addEventListener("click", async () => {
+  if (!activeKey) return;
+  try {
+    const archived = !metadataFor(activeKey).isArchived;
+    await updateConversationMetadata(activeKey, { isArchived: archived });
+    toast(archived ? "Conversation archived." : "Conversation restored.");
+    if (archived && inboxFilter !== "archived") { activeKey = null; $("chat-active").hidden = true; $("chat-empty").hidden = false; }
+    renderConversations();
+  } catch (error) { toast(error.message, true); }
+});
+$("save-conversation-notes").addEventListener("click", async () => {
+  if (!activeKey) return;
+  const button = $("save-conversation-notes");
+  button.disabled = true;
+  try { await updateConversationMetadata(activeKey, { notes: $("conversation-notes-input").value }); toast("Private notes saved."); }
+  catch (error) { toast(error.message, true); }
+  finally { button.disabled = false; }
+});
+$("export-csv").addEventListener("click", () => {
+  if (!messages.length) return toast("There are no messages to export yet.", true);
+  const columns = ["date","channel","contact","contact_id","direction","message"];
+  const quote = value => '"' + String(value ?? "").replace(/"/g, '""') + '"';
+  const rows = [columns.join(","), ...messages.map(item => [item.created_at,item.platform,item.contact_name,item.contact_id,item.direction,item.body].map(quote).join(","))];
+  const blob = new Blob(["\uFEFF" + rows.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url; link.download = "social-hub-messages.csv"; link.click();
+  URL.revokeObjectURL(url);
+  toast("Conversation export prepared.");
+});
 function selectConversation(key) {
   activeKey = key;
   const current = messages.filter(item => keyOf(item) === key);
@@ -229,7 +304,8 @@ function selectConversation(key) {
     $("chat-messages").append(bubble);
   });
   $("chat-messages").scrollTop = $("chat-messages").scrollHeight;
-  document.querySelectorAll(".conversation").forEach(button => button.classList.remove("selected"));
+  $("conversation-notes-input").value = metadataFor(key).notes || "";
+  updateConversationTools();
   renderConversations();
 }
 $("conversation-search").addEventListener("input", renderConversations);
