@@ -30,5 +30,9 @@ services:
         sync: false
       - key: AUTO_REPLY_ENABLED
         value: "false"
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: AI_BUSINESS_CONTEXT
+        sync: false
       - key: OPENAI_MODEL
         value: gpt-4o-mini
