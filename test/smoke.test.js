@@ -1,0 +1,168 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { spawn } = require("node:child_process");
+const net = require("node:net");
+const os = require("node:os");
+const path = require("node:path");
+const fs = require("node:fs");
+
+let child;
+let baseUrl;
+let tempDir;
+
+async function unusedPort() {
+  const server = net.createServer();
+  await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+  const port = server.address().port;
+  await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  return port;
+}
+
+async function request(route, options = {}, cookie) {
+  const headers = { ...(options.headers || {}) };
+  if (cookie) headers.cookie = cookie;
+  if (options.body && !headers["content-type"]) headers["content-type"] = "application/json";
+  return fetch(baseUrl + route, { ...options, headers });
+}
+
+function sessionCookie(response) {
+  const value = response.headers.get("set-cookie") || "";
+  assert.match(value, /smch\.sid=/, "authentication should issue a session cookie");
+  return value.split(";")[0];
+}
+
+test("application smoke tests", { concurrency: false }, async t => {
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "social-hub-test-"));
+  const port = await unusedPort();
+  baseUrl = "http://127.0.0.1:" + port;
+  child = spawn(process.execPath, ["server.js"], {
+    cwd: path.resolve(__dirname, ".."),
+    env: {
+      ...process.env,
+      NODE_ENV: "test",
+      PORT: String(port),
+      DATABASE_PATH: path.join(tempDir, "test.db"),
+      SESSION_SECRET: "test-session-secret-with-more-than-32-characters",
+      TOKEN_ENCRYPTION_KEY: "a".repeat(64),
+      AUTO_REPLY_ENABLED: "false",
+      OPENAI_API_KEY: ""
+    },
+    stdio: "ignore"
+  });
+
+  let ready = false;
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (child.exitCode !== null) throw new Error("Application exited before it became healthy.");
+    try {
+      const response = await fetch(baseUrl + "/health");
+      if (response.ok) { ready = true; break; }
+    } catch {}
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.equal(ready, true, "application should start and pass its health check");
+
+  await t.test("serves the dashboard and health endpoint", async () => {
+    const health = await request("/health");
+    assert.equal(health.status, 200);
+    assert.equal((await health.json()).ok, true);
+    const page = await request("/");
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /Social Hub/);
+  });
+
+  await t.test("protects workspace APIs from unauthenticated access", async () => {
+    const response = await request("/api/messages");
+    assert.equal(response.status, 401);
+  });
+
+  let userACookie;
+  let userBCookie;
+  let ruleId;
+
+  await t.test("registers a workspace and creates a private reply rule", async () => {
+    const response = await request("/api/register", {
+      method: "POST",
+      body: JSON.stringify({ email: "owner@example.test", password: "correct-horse-battery-1" })
+    });
+    assert.equal(response.status, 201);
+    userACookie = sessionCookie(response);
+    assert.equal((await response.json()).email, "owner@example.test");
+
+    const created = await request("/api/reply-rules", {
+      method: "POST",
+      body: JSON.stringify({ name: "Opening hours", keywords: "hours, open", reply: "We are open weekdays.", platform: "all" })
+    }, userACookie);
+    assert.equal(created.status, 201);
+    ruleId = (await created.json()).id;
+
+    const listed = await request("/api/reply-rules", {}, userACookie);
+    assert.equal(listed.status, 200);
+    assert.equal((await listed.json()).length, 1);
+  });
+
+  await t.test("isolates two registered workspaces", async () => {
+    const response = await request("/api/register", {
+      method: "POST",
+      body: JSON.stringify({ email: "second@example.test", password: "another-secure-password-2" })
+    });
+    assert.equal(response.status, 201);
+    userBCookie = sessionCookie(response);
+
+    const rules = await request("/api/reply-rules", {}, userBCookie);
+    assert.deepEqual(await rules.json(), []);
+    const messages = await request("/api/messages", {}, userBCookie);
+    assert.deepEqual(await messages.json(), []);
+
+    const forbiddenUpdate = await request("/api/reply-rules/" + ruleId, {
+      method: "PATCH", body: JSON.stringify({ enabled: false })
+    }, userBCookie);
+    assert.equal(forbiddenUpdate.status, 404);
+
+    const forbiddenDelete = await request("/api/reply-rules/" + ruleId, { method: "DELETE" }, userBCookie);
+    assert.equal(forbiddenDelete.status, 404);
+
+    const ownerRules = await request("/api/reply-rules", {}, userACookie);
+    assert.equal((await ownerRules.json())[0].enabled, 1);
+  });
+
+  await t.test("validates reply rules and automation settings", async () => {
+    const invalidRule = await request("/api/reply-rules", {
+      method: "POST",
+      body: JSON.stringify({ name: "Bad", keywords: "test", reply: "reply", platform: "unknown" })
+    }, userACookie);
+    assert.equal(invalidRule.status, 400);
+
+    const invalidSetting = await request("/api/settings/automation", {
+      method: "PATCH", body: JSON.stringify({ enabled: "yes" })
+    }, userACookie);
+    assert.equal(invalidSetting.status, 400);
+
+    const health = await request("/api/health", {}, userACookie);
+    assert.equal(health.status, 200);
+    assert.equal((await health.json()).masterEnabled, false);
+  });
+
+  await t.test("rejects duplicate accounts and logs out cleanly", async () => {
+    const duplicate = await request("/api/register", {
+      method: "POST",
+      body: JSON.stringify({ email: "OWNER@example.test", password: "correct-horse-battery-1" })
+    });
+    assert.equal(duplicate.status, 409);
+
+    const logout = await request("/api/logout", { method: "POST" }, userACookie);
+    assert.equal(logout.status, 200);
+    const session = await request("/api/session", {}, userACookie);
+    assert.equal((await session.json()).authenticated, false);
+  });
+
+  t.after(async () => {
+    if (child && child.exitCode === null) {
+      child.kill("SIGTERM");
+      await new Promise(resolve => {
+        const timeout = setTimeout(resolve, 2000);
+        child.once("exit", () => { clearTimeout(timeout); resolve(); });
+      });
+    }
+    if (tempDir) fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+});
