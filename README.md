@@ -71,10 +71,6 @@ Open `http://localhost:3000`.
 4. Configure the Meta webhook callback as `https://YOUR_DOMAIN/webhooks/meta`, use the same `META_VERIFY_TOKEN`, and subscribe the Page to the required Messenger message events.
 5. Set `META_APP_SECRET` for webhook signature verification.
 
-## Instagram
-
-Instagram messaging is not connected in this release. It requires an eligible Instagram professional account, linked Meta assets, the appropriate Meta API product, permissions and webhook subscriptions. The dashboard labels this honestly as not yet available.
-
 ## Connect Instagram Direct Messages
 
 1. Use an Instagram Business or Creator professional account. Personal Instagram accounts are not supported by the messaging API.
