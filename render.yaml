@@ -2,11 +2,11 @@ services:
   - type: web
     name: social-media-chat-hub
     runtime: node
-    plan: starter
+    plan: 0.5c-512mb
     buildCommand: npm install
     startCommand: npm start
     healthCheckPath: /health
-    autoDeploy: true
+    autoDeployTrigger: checksPass
     disk:
       name: social-hub-data
       mountPath: /var/data
