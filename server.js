@@ -259,6 +259,10 @@ app.post("/api/register", (req, res) => {
   if (password.length < 12 || password.length > 200) return res.status(400).json({ error: "Use a password between 12 and 200 characters." });
   try {
     const result = db.prepare("INSERT INTO users(email,password_hash) VALUES (?,?)").run(email, hashPassword(password));
+    if (Number(result.lastInsertRowid) === 1) {
+      db.prepare("UPDATE messages SET user_id=? WHERE user_id IS NULL").run(Number(result.lastInsertRowid));
+      db.prepare("UPDATE reply_rules SET user_id=? WHERE user_id IS NULL").run(Number(result.lastInsertRowid));
+    }
     req.session.regenerate(error => {
       if (error) return res.status(500).json({ error: "Could not create a secure session." });
       req.session.userId = Number(result.lastInsertRowid);
