@@ -55,3 +55,9 @@ Set `OPENAI_API_KEY`, optionally set `OPENAI_MODEL`, and set `AUTO_REPLY_ENABLED
 ## Deployment
 
 Deploy to a Node.js host that supports persistent storage (the SQLite database is stored in `messages.db`). For production, use managed PostgreSQL, a persistent session store, HTTPS, webhook signature validation, secret management, backups, monitoring, and access controls. Do not commit `.env` or real tokens to GitHub.
+
+## Pre-written reply rules
+
+Sign in to the dashboard and use the **Pre-written replies** section to add rules. Enter a rule name, comma-separated keywords, a reply, and a channel (or All channels). When an incoming message contains one of the keywords, the matching enabled rule is sent first. If no rule matches, the app uses the AI fallback when `OPENAI_API_KEY` is configured. If no AI key is configured, unmatched messages are simply stored for a human to answer.
+
+Set `AUTO_REPLY_ENABLED=true` in the server environment to activate both rule-based and AI replies. Keep it set to `false` while testing your channel connections and reply wording.
