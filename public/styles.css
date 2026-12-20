@@ -21,3 +21,35 @@
 .conversation-notes textarea{min-width:0;resize:vertical;border:1px solid #e7eaf1;border-radius:8px;padding:8px 10px;font:inherit;font-size:10px;color:var(--ink)}
 .conversation-notes button{align-self:end}
 @media(max-width:560px){.top-actions{gap:7px}.top-actions #export-csv{font-size:9px;padding:8px}.conversation-notes{grid-template-columns:1fr}.conversation-notes label{grid-column:auto}.chat-tools .mini-btn{font-size:8px;padding:5px 6px}}
+
+
+/* Premium application boot screen */
+.boot-loader{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;overflow:hidden;background:radial-gradient(ellipse at 50% 40%,#202e59 0%,#121b34 42%,#0b1224 100%);color:#fff;opacity:1;visibility:visible;transition:opacity .55s ease,visibility .55s ease}
+.boot-loader.is-leaving{opacity:0;visibility:hidden;pointer-events:none}
+.boot-content{position:relative;z-index:2;width:min(540px,calc(100% - 44px));display:flex;flex-direction:column;align-items:center;text-align:center}
+.boot-brand{display:flex;align-items:center;gap:11px;font-size:20px;font-weight:800;letter-spacing:-.5px}
+.boot-brand>span:last-child>span{font-weight:400;color:#a8b2d0}
+.boot-mark{display:grid;place-items:center;width:39px;height:39px;border:1px solid #ffffff2b;border-radius:13px;background:linear-gradient(145deg,#9a8cff,#5148d9);box-shadow:0 9px 30px #7164ff55;font-size:20px}
+.boot-orbit{position:relative;width:150px;height:150px;margin:55px 0 31px;display:grid;place-items:center}
+.orbit-ring{position:absolute;border:1px solid #a79cff30;border-radius:50%;inset:7px;animation:boot-spin 8s linear infinite}
+.orbit-ring-two{inset:23px;border-color:#8ba8ff26;animation-direction:reverse;animation-duration:6s}
+.orbit-core{display:grid;place-items:center;width:65px;height:65px;border:1px solid #ffffff38;border-radius:21px;background:linear-gradient(145deg,#7469ef,#3c3c9c);box-shadow:0 0 55px #796aff5c, inset 0 1px #ffffff45;font-size:29px;font-weight:800;animation:boot-breathe 2.2s ease-in-out infinite}
+.orbit-dot{position:absolute;width:8px;height:8px;border-radius:50%;background:#b9afff;box-shadow:0 0 15px #a99aff;top:15px;left:71px;transform-origin:4px 60px;animation:boot-spin 3.5s linear infinite}
+.orbit-dot-two{top:69px;left:15px;width:6px;height:6px;background:#68d9d1;animation-duration:5s;transform-origin:60px 4px}
+.orbit-dot-three{top:115px;left:112px;width:5px;height:5px;background:#a8c5ff;animation-duration:4.5s;transform-origin:-48px -42px}
+.boot-kicker{font-size:9px;font-weight:800;letter-spacing:2.2px;color:#a9a4ff}
+.boot-copy h1{margin:13px 0 11px;font-size:clamp(29px,5vw,42px);line-height:1.13;letter-spacing:-1.8px}
+.boot-copy h1 em{font-style:normal;color:#aaa2ff}
+.boot-copy p{margin:0;color:#aab4cd;font-size:12px;letter-spacing:.15px}
+.boot-progress{width:min(270px,75%);height:3px;margin-top:31px;overflow:hidden;border-radius:9px;background:#ffffff16}
+.boot-progress span{display:block;width:42%;height:100%;border-radius:9px;background:linear-gradient(90deg,#7467ed,#9d96ff,#68d9d1);box-shadow:0 0 12px #8d82ff;animation:boot-progress 1.6s ease-in-out infinite}
+.boot-footer{width:100%;display:flex;justify-content:space-between;gap:14px;margin-top:45px;color:#7785a6;font-size:8px;font-weight:700;letter-spacing:1px}
+.boot-footer span:first-child{display:flex;align-items:center;gap:7px}
+.boot-footer i{width:6px;height:6px;border-radius:50%;background:#4ed2a0;box-shadow:0 0 9px #4ed2a0}
+.boot-glow{position:absolute;width:340px;height:340px;border-radius:50%;filter:blur(90px);opacity:.13;pointer-events:none}
+.boot-glow-one{top:-180px;left:-100px;background:#7467ed}.boot-glow-two{right:-150px;bottom:-190px;background:#35aeb3}
+@keyframes boot-spin{to{transform:rotate(360deg)}}
+@keyframes boot-breathe{50%{transform:scale(1.06);box-shadow:0 0 72px #796aff7a,inset 0 1px #ffffff45}}
+@keyframes boot-progress{0%{transform:translateX(-110%)}100%{transform:translateX(260%)}}
+@media(max-width:560px){.boot-orbit{margin:43px 0 27px}.boot-footer{align-items:center;flex-direction:column;margin-top:36px;font-size:7px}}
+@media(prefers-reduced-motion:reduce){.boot-loader,.boot-orbit *,.boot-progress span{animation:none!important;transition:none!important}}
