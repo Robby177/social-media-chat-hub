@@ -329,6 +329,10 @@ app.post("/api/connections/telegram", requireAuth, async (req, res) => {
   try {
     const me = await telegramRequest(token, "getMe", {});
     if (!me.result?.id) throw new Error("Telegram did not return a bot identity.");
+    const alreadyConnected = db.prepare("SELECT user_id FROM channel_connections WHERE platform=? AND account_id=?").get("telegram", String(me.result.id));
+    if (alreadyConnected) throw new Error("This Telegram bot is already connected to a Social Hub workspace.");
+    const userHasBot = db.prepare("SELECT id FROM channel_connections WHERE user_id=? AND platform=?").get(req.session.userId, "telegram");
+    if (userHasBot) throw new Error("Disconnect your existing Telegram bot before connecting another one.");
     const webhookPath = crypto.randomBytes(18).toString("hex");
     const webhookSecret = crypto.randomBytes(24).toString("hex");
     const base = String(process.env.APP_BASE_URL || "").replace(/\/+$/, "");
