@@ -46,11 +46,11 @@ curl -X POST "https://api.telegram.org/botYOUR_TOKEN/setWebhook" \
 3. Set the Meta webhook callback URL to `https://YOUR_DOMAIN/webhooks/meta` and use the same verify token.
 4. Subscribe to the required Messenger and WhatsApp webhook fields and complete Meta's required app review / business verification steps.
 
-This starter shares one Meta access-token variable for simplicity. Production deployments should separate tokens, validate Meta webhook signatures using `META_APP_SECRET`, add durable job processing, and implement provider-specific permission and error handling.
+This starter supports separate `WHATSAPP_ACCESS_TOKEN` and `META_PAGE_ACCESS_TOKEN` values (WhatsApp falls back to the Meta token if its dedicated token is blank). Set `META_APP_SECRET` so incoming Meta webhooks are checked against their SHA-256 signature. Set `TELEGRAM_WEBHOOK_SECRET` and register it with Telegram when configuring the webhook. In production, use persistent session storage, durable job processing, managed database backups, and provider-specific permission/error handling.
 
 ## AI replies
 
-Set `OPENAI_API_KEY`, optionally set `OPENAI_MODEL`, and set `AUTO_REPLY_ENABLED=true` only after testing. The AI feature uses the recent conversation history. A human should monitor conversations and take over when needed.
+Set `OPENAI_API_KEY`, optionally set `OPENAI_MODEL`, and set `AUTO_REPLY_ENABLED=true` only after testing. Add verified facts about your business to `AI_BUSINESS_CONTEXT`; without it, the assistant is instructed not to invent prices, hours, stock, delivery dates, or policies. Enabled keyword rules are checked before AI. If no rule matches, AI replies only when an API key is configured. A human should monitor conversations and take over when needed.
 
 ## Deployment
 
@@ -61,3 +61,13 @@ Deploy to a Node.js host that supports persistent storage (the SQLite database i
 Sign in to the dashboard and use the **Pre-written replies** section to add rules. Enter a rule name, comma-separated keywords, a reply, and a channel (or All channels). When an incoming message contains one of the keywords, the matching enabled rule is sent first. If no rule matches, the app uses the AI fallback when `OPENAI_API_KEY` is configured. If no AI key is configured, unmatched messages are simply stored for a human to answer.
 
 Set `AUTO_REPLY_ENABLED=true` in the server environment to activate both rule-based and AI replies. Keep it set to `false` while testing your channel connections and reply wording.
+
+
+## Automatic reply reliability
+
+- Inbound webhook message IDs are recorded so repeated provider webhook deliveries do not trigger duplicate replies.
+- Webhook events are acknowledged quickly, and individual inbound messages are processed with error isolation.
+- AI replies use recent conversation history, a conservative support prompt, short response limits, and request timeouts.
+- Keyword rules are matched case-insensitively; comma-separated keywords are alternatives. The first matching enabled rule in creation order wins.
+- Auto-replies are only sent when `AUTO_REPLY_ENABLED=true`. Leave this off until each channel and reply has been tested.
+- Configure webhook secrets before production. If `META_APP_SECRET` is unset, Meta signature verification is only bypassed outside production; production requests are rejected.
