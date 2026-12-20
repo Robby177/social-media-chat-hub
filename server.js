@@ -16,7 +16,7 @@ db.pragma("busy_timeout = 5000");
 db.pragma("foreign_keys = ON");
 
 db.exec(String.raw`
-  CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE COLLATE NOCASE, password_hash TEXT NOT NULL, auto_reply_enabled INTEGER NOT NULL DEFAULT 0, ai_business_context TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now')));
+  CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE COLLATE NOCASE, password_hash TEXT NOT NULL, auto_reply_enabled INTEGER NOT NULL DEFAULT 0, ai_business_context TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'active', suspension_reason TEXT NOT NULL DEFAULT '', suspended_at TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')));
   CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, platform TEXT NOT NULL, contact_id TEXT NOT NULL, contact_name TEXT, direction TEXT NOT NULL CHECK(direction IN ('inbound','outbound')), body TEXT NOT NULL, external_id TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')));
   CREATE TABLE IF NOT EXISTS reply_rules (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, keywords TEXT NOT NULL, reply TEXT NOT NULL, platform TEXT NOT NULL DEFAULT 'all', enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now')));
   CREATE TABLE IF NOT EXISTS processed_events (platform TEXT NOT NULL, external_id TEXT NOT NULL, processed_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY(platform, external_id));
@@ -61,6 +61,9 @@ function addColumnIfMissing(table, column, definition) {
 }
 addColumnIfMissing("users", "auto_reply_enabled", "INTEGER NOT NULL DEFAULT 0");
 addColumnIfMissing("users", "ai_business_context", "TEXT NOT NULL DEFAULT ''");
+addColumnIfMissing("users", "status", "TEXT NOT NULL DEFAULT 'active'");
+addColumnIfMissing("users", "suspension_reason", "TEXT NOT NULL DEFAULT ''");
+addColumnIfMissing("users", "suspended_at", "TEXT");
 addColumnIfMissing("messages", "user_id", "INTEGER REFERENCES users(id)");
 addColumnIfMissing("reply_rules", "user_id", "INTEGER REFERENCES users(id)");
 addColumnIfMissing("processed_events", "user_id", "INTEGER");
@@ -130,8 +133,10 @@ function claimInbound(userId, platform, contactId, contactName, body, externalId
   return transaction();
 }
 function requireAuth(req, res, next) {
-  if (req.session?.userId) return next();
-  return res.status(401).json({ error: "Please sign in to continue." });
+  if (!req.session?.userId) return res.status(401).json({ error: "Please sign in to continue." });
+  const account = db.prepare("SELECT status FROM users WHERE id=?").get(req.session.userId);
+  if (!account || account.status !== "active") return req.session.destroy(() => res.status(403).json({ error: "This account has been suspended. Contact the administrator." }));
+  return next();
 }
 
 function requireAdmin(req, res, next) {
@@ -309,7 +314,7 @@ app.post("/api/login", (req, res) => {
   const password = String(req.body?.password || "");
   if (!email || email.length > 254 || password.length > 200) return res.status(401).json({ error: "Email or password is incorrect." });
   const user = db.prepare("SELECT * FROM users WHERE email=?").get(email);
-  if (!user || !verifyPassword(password, user.password_hash)) return res.status(401).json({ error: "Email or password is incorrect." });
+  if (!user || user.status !== "active" || !verifyPassword(password, user.password_hash)) return res.status(401).json({ error: "Email or password is incorrect." });
   req.session.regenerate(error => {
     if (error) return res.status(500).json({ error: "Could not create a secure session." });
     req.session.userId = user.id;
@@ -328,18 +333,36 @@ app.get("/admin", (req, res) => {
   return res.sendFile(path.join(__dirname, "admin.html"));
 });
 app.get("/api/admin/overview", requireAdmin, (req, res) => {
-  const users = db.prepare("SELECT id,email,created_at,auto_reply_enabled FROM users ORDER BY id DESC LIMIT 200").all();
+  const users = db.prepare("SELECT id,email,created_at,auto_reply_enabled,status,suspension_reason,suspended_at FROM users ORDER BY id DESC LIMIT 200").all();
   const channels = db.prepare("SELECT c.id,c.user_id,u.email,c.platform,c.display_name,c.status,c.created_at FROM channel_connections c JOIN users u ON u.id=c.user_id ORDER BY c.created_at DESC LIMIT 200").all();
-  const totals = {
-    users: db.prepare("SELECT COUNT(*) AS count FROM users").get().count,
-    messages: db.prepare("SELECT COUNT(*) AS count FROM messages").get().count,
-    inbound: db.prepare("SELECT COUNT(*) AS count FROM messages WHERE direction='inbound'").get().count,
-    outbound: db.prepare("SELECT COUNT(*) AS count FROM messages WHERE direction='outbound'").get().count,
-    channels: db.prepare("SELECT COUNT(*) AS count FROM channel_connections").get().count,
-    activeAutomations: db.prepare("SELECT COUNT(*) AS count FROM users WHERE auto_reply_enabled=1").get().count
-  };
+  const totals = { users: db.prepare("SELECT COUNT(*) AS count FROM users").get().count, messages: db.prepare("SELECT COUNT(*) AS count FROM messages").get().count, inbound: db.prepare("SELECT COUNT(*) AS count FROM messages WHERE direction='inbound'").get().count, outbound: db.prepare("SELECT COUNT(*) AS count FROM messages WHERE direction='outbound'").get().count, channels: db.prepare("SELECT COUNT(*) AS count FROM channel_connections").get().count, activeAutomations: db.prepare("SELECT COUNT(*) AS count FROM users WHERE auto_reply_enabled=1").get().count, suspendedUsers: db.prepare("SELECT COUNT(*) AS count FROM users WHERE status='suspended'").get().count };
   const recentMessages = db.prepare("SELECT m.id,u.email,m.platform,m.direction,m.created_at FROM messages m LEFT JOIN users u ON u.id=m.user_id ORDER BY m.id DESC LIMIT 12").all();
   res.json({ totals, users, channels, recentMessages, adminEmail: String(process.env.ADMIN_EMAIL).trim().toLowerCase() });
+});
+app.post("/api/admin/users/:id/sign-out", requireAdmin, (req, res) => {
+  const userId = Number(req.params.id);
+  if (!Number.isSafeInteger(userId) || userId < 1) return res.status(400).json({ error: "Invalid user ID." });
+  if (userId === Number(req.session.userId)) return res.status(400).json({ error: "You cannot sign yourself out from this action." });
+  const user = db.prepare("SELECT id,email FROM users WHERE id=?").get(userId);
+  if (!user) return res.status(404).json({ error: "User not found." });
+  const sessions = db.prepare("SELECT sid,sess FROM sessions").all();
+  const ids = sessions.filter(row => { try { return Number(JSON.parse(row.sess).userId) === userId; } catch { return false; } }).map(row => row.sid);
+  db.transaction(() => ids.forEach(sid => db.prepare("DELETE FROM sessions WHERE sid=?").run(sid)))();
+  res.json({ ok: true, email: user.email, signedOutSessions: ids.length });
+});
+app.patch("/api/admin/users/:id/status", requireAdmin, (req, res) => {
+  const userId = Number(req.params.id), status = req.body?.status, reason = String(req.body?.reason || "").trim().slice(0, 500);
+  if (!Number.isSafeInteger(userId) || userId < 1 || !["active", "suspended"].includes(status)) return res.status(400).json({ error: "Choose active or suspended and a valid user." });
+  if (userId === Number(req.session.userId)) return res.status(400).json({ error: "You cannot suspend your own administrator account." });
+  const user = db.prepare("SELECT id,email FROM users WHERE id=?").get(userId);
+  if (!user) return res.status(404).json({ error: "User not found." });
+  db.prepare("UPDATE users SET status=?,suspension_reason=?,suspended_at=? WHERE id=?").run(status, status === "suspended" ? (reason || "Account suspended by administrator.") : "", status === "suspended" ? new Date().toISOString() : null, userId);
+  if (status === "suspended") {
+    const sessions = db.prepare("SELECT sid,sess FROM sessions").all();
+    const ids = sessions.filter(row => { try { return Number(JSON.parse(row.sess).userId) === userId; } catch { return false; } }).map(row => row.sid);
+    db.transaction(() => ids.forEach(sid => db.prepare("DELETE FROM sessions WHERE sid=?").run(sid)))();
+  }
+  res.json({ ok: true, email: user.email, status });
 });
 app.get("/api/health", requireAuth, (req, res) => {
   const preferences = db.prepare("SELECT auto_reply_enabled FROM users WHERE id=?").get(req.session.userId);
