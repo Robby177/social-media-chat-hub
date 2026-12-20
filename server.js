@@ -155,7 +155,7 @@ async function telegramRequest(token, method, payload) {
   });
   return providerJson(response, "Telegram");
 }
-const graphVersion = process.env.META_GRAPH_VERSION || "v22.0";
+const graphVersion = process.env.META_GRAPH_VERSION || "v27.0";
 async function metaRequest(url, token, options = {}) {
   const response = await fetch(url, { ...options, headers: { ...(options.headers || {}), authorization: "Bearer " + token }, signal: AbortSignal.timeout(15000) });
   return providerJson(response, "Meta");
