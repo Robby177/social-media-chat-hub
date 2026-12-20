@@ -3,21 +3,16 @@ services:
     name: social-media-chat-hub
     runtime: node
     region: frankfurt
-    plan: 0.5c-512mb
-    buildCommand: npm install
-    preDeployCommand: npm test
+    plan: free
+    buildCommand: npm install && npm test
     startCommand: npm start
     healthCheckPath: /health
     autoDeployTrigger: checksPass
-    disk:
-      name: social-hub-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
       - key: NODE_ENV
         value: production
       - key: DATABASE_PATH
-        value: /var/data/messages.db
+        value: /tmp/messages.db
       - key: TRUST_PROXY
         value: "true"
       - key: SESSION_SECRET
