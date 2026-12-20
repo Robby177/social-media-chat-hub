@@ -40,6 +40,76 @@ db.exec(\`
     PRIMARY KEY(platform, external_id)
   );
 \`);
+db.exec(`
+  CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE IF NOT EXISTS channel_connections (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    platform TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    encrypted_token TEXT,
+    webhook_key TEXT UNIQUE,
+    status TEXT NOT NULL DEFAULT 'connected',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(user_id, platform, display_name)
+  );
+`);
+function addColumnIfMissing(table, column, definition) {
+  const columns = db.prepare("PRAGMA table_info(" + table + ")").all();
+  if (!columns.some(item => item.name === column)) db.exec("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
+}
+addColumnIfMissing("messages", "user_id", "INTEGER REFERENCES users(id)");
+addColumnIfMissing("reply_rules", "user_id", "INTEGER REFERENCES users(id)");
+addColumnIfMissing("processed_events", "user_id", "INTEGER");
+const scrypt = (password, salt) => crypto.scryptSync(password, salt, 64).toString("hex");
+function makePasswordHash(password) {
+  const salt = crypto.randomBytes(16).toString("hex");
+  return salt + ":" + scrypt(password, salt);
+}
+function checkPassword(password, stored) {
+  const [salt, hash] = String(stored || "").split(":");
+  if (!salt || !hash) return false;
+  const actual = Buffer.from(scrypt(password, salt), "hex");
+  const expected = Buffer.from(hash, "hex");
+  return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+}
+function encryptionKey() {
+  const raw = process.env.TOKEN_ENCRYPTION_KEY || "";
+  if (/^[a-f0-9]{64}$/i.test(raw)) return Buffer.from(raw, "hex");
+  try { const key = Buffer.from(raw, "base64"); return key.length === 32 ? key : null; } catch { return null; }
+}
+function encryptSecret(value) {
+  const key = encryptionKey();
+  if (!key) throw new Error("Set TOKEN_ENCRYPTION_KEY to a 32-byte hex or base64 key before connecting accounts.");
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+  const encrypted = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
+  return [iv.toString("base64"), cipher.getAuthTag().toString("base64"), encrypted.toString("base64")].join(".");
+}
+function decryptSecret(value) {
+  const key = encryptionKey();
+  if (!key) throw new Error("TOKEN_ENCRYPTION_KEY is not configured.");
+  const [iv, tag, encrypted] = String(value).split(".");
+  const decipher = crypto.createDecipheriv("aes-256-gcm", key, Buffer.from(iv, "base64"));
+  decipher.setAuthTag(Buffer.from(tag, "base64"));
+  return Buffer.concat([decipher.update(Buffer.from(encrypted, "base64")), decipher.final()]).toString("utf8");
+}
+let ownerUser = db.prepare("SELECT id FROM users ORDER BY id LIMIT 1").get();
+if (!ownerUser && process.env.DASHBOARD_PASSWORD) {
+  const email = (process.env.OWNER_EMAIL || "owner@localhost").toLowerCase();
+  const result = db.prepare("INSERT INTO users (email,password_hash) VALUES (?,?)").run(email, makePasswordHash(process.env.DASHBOARD_PASSWORD));
+  ownerUser = { id: Number(result.lastInsertRowid) };
+}
+if (ownerUser) {
+  db.prepare("UPDATE messages SET user_id=? WHERE user_id IS NULL").run(ownerUser.id);
+  db.prepare("UPDATE reply_rules SET user_id=? WHERE user_id IS NULL").run(ownerUser.id);
+}
+
 
 const insertMessage = db.prepare(
   "INSERT INTO messages (platform, contact_id, contact_name, direction, body, external_id) VALUES (?, ?, ?, ?, ?, ?)"
@@ -86,7 +156,7 @@ app.use("/api", rateLimit({ windowMs: 60 * 1000, limit: 180, standardHeaders: tr
 app.use(express.static(path.join(__dirname, "public")));
 
 function requireAuth(req, res, next) {
-  if (req.session?.authenticated) return next();
+  if (req.session?.userId) return next();
   return res.status(401).json({ error: "Please sign in." });
 }
 function saveMessage(platform, contactId, contactName, direction, body, externalId = null) {
@@ -251,26 +321,44 @@ async function handleInbound(platform, contactId, contactName, body, externalId)
   }
 }
 
-app.post("/api/login", (req, res) => {
-  if (!process.env.DASHBOARD_PASSWORD || req.body?.password !== process.env.DASHBOARD_PASSWORD) {
-    return res.status(401).json({ error: "Incorrect password." });
+
+app.post("/api/register", (req, res) => {
+  const email = String(req.body?.email || "").trim().toLowerCase();
+  const password = String(req.body?.password || "");
+  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254) return res.status(400).json({ error: "Enter a valid email address." });
+  if (password.length < 12 || password.length > 200) return res.status(400).json({ error: "Password must be at least 12 characters." });
+  try {
+    const result = db.prepare("INSERT INTO users (email,password_hash) VALUES (?,?)").run(email, makePasswordHash(password));
+    req.session.regenerate(error => {
+      if (error) return res.status(500).json({ error: "Could not create a secure session." });
+      req.session.userId = Number(result.lastInsertRowid);
+      req.session.email = email;
+      req.session.save(saveError => saveError ? res.status(500).json({ error: "Could not save session." }) : res.status(201).json({ ok: true, email }));
+    });
+  } catch (error) {
+    if (String(error.code).includes("SQLITE_CONSTRAINT")) return res.status(409).json({ error: "An account with this email already exists." });
+    return res.status(500).json({ error: "Registration failed." });
   }
+});
+app.post("/api/login", (req, res) => {
+  const email = String(req.body?.email || "").trim().toLowerCase();
+  const password = String(req.body?.password || "");
+  const user = db.prepare("SELECT * FROM users WHERE email=?").get(email);
+  if (!user || !checkPassword(password, user.password_hash)) return res.status(401).json({ error: "Email or password is incorrect." });
   req.session.regenerate(error => {
     if (error) return res.status(500).json({ error: "Could not create a secure session." });
-    req.session.authenticated = true;
-    req.session.save(saveError => {
-      if (saveError) return res.status(500).json({ error: "Could not save your session." });
-      res.json({ ok: true });
-    });
+    req.session.userId = user.id;
+    req.session.email = user.email;
+    req.session.save(saveError => saveError ? res.status(500).json({ error: "Could not save your session." }) : res.json({ ok: true, email: user.email }));
   });
 });
 app.post("/api/logout", (req, res) => req.session.destroy(() => res.json({ ok: true })));
-app.get("/api/session", (req, res) => res.json({ authenticated: Boolean(req.session?.authenticated) }));
+app.get("/api/session", (req, res) => res.json({ authenticated: Boolean(req.session?.userId), email: req.session?.email || null }));
 app.get("/api/messages", requireAuth, (req, res) => {
-  const rows = db.prepare("SELECT * FROM messages ORDER BY id DESC LIMIT 250").all();
+  const rows = db.prepare("SELECT * FROM messages WHERE user_id=? ORDER BY id DESC LIMIT 250").all(req.session.userId);
   res.json(rows.reverse());
 });
-app.get("/api/reply-rules", requireAuth, (req, res) => res.json(listRules.all()));
+app.get("/api/reply-rules", requireAuth, (req, res) => res.json(db.prepare("SELECT * FROM reply_rules WHERE user_id=? ORDER BY id DESC").all(req.session.userId)));
 app.post("/api/reply-rules", requireAuth, (req, res) => {
   const { name, keywords, reply, platform = "all" } = req.body || {};
   if (typeof name !== "string" || typeof keywords !== "string" || typeof reply !== "string" ||
@@ -293,20 +381,20 @@ app.post("/api/reply-rules", requireAuth, (req, res) => {
 app.patch("/api/reply-rules/:id", requireAuth, (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: "Invalid rule ID." });
-  const rule = db.prepare("SELECT * FROM reply_rules WHERE id=?").get(id);
+  const rule = db.prepare("SELECT * FROM reply_rules WHERE id=? AND user_id=?").get(id, req.session.userId);
   if (!rule) return res.status(404).json({ error: "Rule not found." });
   const patch = req.body || {};
   if (patch.enabled !== undefined && typeof patch.enabled !== "boolean") {
     return res.status(400).json({ error: "Enabled must be true or false." });
   }
   const enabled = patch.enabled === undefined ? rule.enabled : (patch.enabled ? 1 : 0);
-  db.prepare("UPDATE reply_rules SET enabled=? WHERE id=?").run(enabled, id);
-  res.json(db.prepare("SELECT * FROM reply_rules WHERE id=?").get(id));
+  db.prepare("UPDATE reply_rules SET enabled=? WHERE id=? AND user_id=?").run(enabled, id, req.session.userId);
+  res.json(db.prepare("SELECT * FROM reply_rules WHERE id=? AND user_id=?").get(id, req.session.userId));
 });
 app.delete("/api/reply-rules/:id", requireAuth, (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: "Invalid rule ID." });
-  const result = db.prepare("DELETE FROM reply_rules WHERE id=?").run(id);
+  const result = db.prepare("DELETE FROM reply_rules WHERE id=? AND user_id=?").run(id, req.session.userId);
   if (!result.changes) return res.status(404).json({ error: "Rule not found." });
   res.json({ ok: true });
 });
