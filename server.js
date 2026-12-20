@@ -406,8 +406,9 @@ app.post("/api/connections/instagram", requireAuth, async (req, res) => {
     return res.status(400).json({ error: "Enter your Instagram professional account ID and its Instagram access token." });
   }
   try {
-    const profile = await metaRequest("https://graph.instagram.com/" + graphVersion + "/" + encodeURIComponent(instagramUserId) + "?fields=id,username", token);
-    if (String(profile.id) !== instagramUserId) throw new Error("The Instagram account ID does not match the token.");
+    const profile = await metaRequest("https://graph.instagram.com/" + graphVersion + "/me?fields=user_id,username", token);
+    const verifiedInstagramId = String(profile.user_id || profile.id || "");
+    if (verifiedInstagramId !== instagramUserId) throw new Error("The Instagram account ID does not match the token.");
     db.prepare("INSERT INTO channel_connections(user_id,platform,account_id,display_name,encrypted_token,metadata_json) VALUES (?,?,?,?,?,?)")
       .run(req.session.userId, "instagram", instagramUserId, "@" + (profile.username || instagramUserId), encrypt(token), JSON.stringify({ instagramUserId }));
     res.status(201).json({ ok: true, connection: { platform: "instagram", displayName: "@" + (profile.username || instagramUserId) } });
