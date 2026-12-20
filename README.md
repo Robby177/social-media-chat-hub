@@ -8,7 +8,7 @@ Social Hub is a responsive multi-user messaging dashboard for teams and small bu
 - Private user workspaces: message history, reply rules, channel connections and AI context are scoped to the signed-in user.
 - SQLite persistence for application data and login sessions.
 - Encrypted provider tokens using AES-256-GCM.
-- Connect and disconnect one Telegram bot, WhatsApp Business number and Facebook Page per user.
+- Connect and disconnect one Telegram bot, WhatsApp Business number, Facebook Page and Instagram professional account per user.
 - Telegram webhook registration is configured automatically when a bot is connected.
 - Meta webhook routing maps Facebook Page and WhatsApp phone-number events to the correct connected workspace.
 - Unified inbox, manual replies, responsive layout and keyword automation.
@@ -74,6 +74,18 @@ Open `http://localhost:3000`.
 ## Instagram
 
 Instagram messaging is not connected in this release. It requires an eligible Instagram professional account, linked Meta assets, the appropriate Meta API product, permissions and webhook subscriptions. The dashboard labels this honestly as not yet available.
+
+## Connect Instagram Direct Messages
+
+1. Use an Instagram Business or Creator professional account. Personal Instagram accounts are not supported by the messaging API.
+2. In Meta for Developers, create or open a Business app and add the Instagram product using **Instagram API with Instagram Login**.
+3. Configure the Instagram login permissions, including `instagram_business_basic` and `instagram_business_manage_messages`. Complete App Review / Advanced Access requirements before onboarding accounts outside app roles.
+4. Generate an access token for the Instagram professional account and find its Instagram User ID from the Instagram API account/profile information.
+5. In Social Hub, open **Channels**, enter the Instagram User ID and its Instagram access token, then connect.
+6. In the Meta app dashboard, configure the Instagram webhook callback as `https://YOUR_DOMAIN/webhooks/meta`, use the same `META_VERIFY_TOKEN`, and subscribe to the `messages` field for the Instagram object.
+7. Set `META_APP_SECRET` in the server environment so webhook signatures are verified.
+
+Instagram's messaging API only allows replies within the platform's permitted messaging window and to people who have initiated a conversation with the professional account. Follow Meta's current messaging policies and permissions.
 
 ## Reply automation
 
