@@ -193,10 +193,21 @@ async function sendReply(userId, platform, contactId, text) {
 }
 const openai = process.env.OPENAI_API_KEY ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 20000, maxRetries: 1 }) : null;
 const queues = new Map();
-function matchingRule(userId, platform, body) {
+function keywordMatches(message, keyword) {
+  const phrase = normalizeText(keyword).replace(/\\s+/g, " ");
+  if (!phrase) return false;
+  const escaped = phrase.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\function matchingRule(userId, platform, body) {
   const normalized = normalizeText(body);
   return db.prepare("SELECT * FROM reply_rules WHERE user_id=? AND enabled=1 AND (platform='all' OR platform=?) ORDER BY id ASC")
     .all(userId, platform).find(rule => rule.keywords.split(",").map(normalizeText).filter(Boolean).some(word => normalized.includes(word))) || null;
+}
+");
+  return new RegExp("(^|[^\\\\p{L}\\\\p{N}])" + escaped + "(?=$|[^\\\\p{L}\\\\p{N}])", "u").test(message);
+}
+function matchingRule(userId, platform, body) {
+  const normalized = normalizeText(body).replace(/\\s+/g, " ");
+  return db.prepare("SELECT * FROM reply_rules WHERE user_id=? AND enabled=1 AND (platform='all' OR platform=?) ORDER BY id ASC")
+    .all(userId, platform).find(rule => rule.keywords.split(",").some(word => keywordMatches(normalized, word))) || null;
 }
 async function aiReply(userId, platform, contactId) {
   if (!openai) return null;
@@ -286,8 +297,10 @@ app.post("/api/register", (req, res) => {
 });
 app.post("/api/login", (req, res) => {
   const email = String(req.body?.email || "").trim().toLowerCase();
+  const password = String(req.body?.password || "");
+  if (!email || email.length > 254 || password.length > 200) return res.status(401).json({ error: "Email or password is incorrect." });
   const user = db.prepare("SELECT * FROM users WHERE email=?").get(email);
-  if (!user || !verifyPassword(String(req.body?.password || ""), user.password_hash)) return res.status(401).json({ error: "Email or password is incorrect." });
+  if (!user || !verifyPassword(password, user.password_hash)) return res.status(401).json({ error: "Email or password is incorrect." });
   req.session.regenerate(error => {
     if (error) return res.status(500).json({ error: "Could not create a secure session." });
     req.session.userId = user.id;
@@ -317,7 +330,13 @@ app.post("/api/reply-rules", requireAuth, (req, res) => {
   if (![name, keywords, reply].every(value => typeof value === "string" && value.trim())) return res.status(400).json({ error: "Enter a rule name, keywords and reply." });
   if (name.length > 100 || keywords.length > 1000 || reply.length > 4000) return res.status(400).json({ error: "One of the rule fields is too long." });
   if (!["all", "telegram", "whatsapp", "messenger", "instagram"].includes(platform)) return res.status(400).json({ error: "Unsupported channel." });
-  const clean = [...new Set(keywords.split(",").map(value => value.trim()).filter(Boolean))].join(", ");
+  const uniqueKeywords = new Map();
+  for (const value of keywords.split(",").map(item => item.trim()).filter(Boolean)) {
+    const key = normalizeText(value);
+    if (key && !uniqueKeywords.has(key)) uniqueKeywords.set(key, value);
+  }
+  const clean = [...uniqueKeywords.values()].join(", ");
+  if (!clean) return res.status(400).json({ error: "Enter at least one trigger keyword." });
   const result = db.prepare("INSERT INTO reply_rules(user_id,name,keywords,reply,platform) VALUES (?,?,?,?,?)").run(req.session.userId, name.trim(), clean, reply.trim(), platform);
   res.status(201).json(db.prepare("SELECT * FROM reply_rules WHERE id=? AND user_id=?").get(result.lastInsertRowid, req.session.userId));
 });
