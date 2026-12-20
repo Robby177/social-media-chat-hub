@@ -49,7 +49,7 @@ db.exec(\`
     processed_at TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY(platform, external_id)
   );
-  CREATE TABLE IF NOT EXISTS channel_connections (
+  CREATE TABLE IF NOT EXISTS sessions (sid TEXT PRIMARY KEY, sess TEXT NOT NULL, expires_at INTEGER NOT NULL);\n  CREATE INDEX IF NOT EXISTS idx_sessions_expiry ON sessions(expires_at);\n  CREATE TABLE IF NOT EXISTS channel_connections (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     platform TEXT NOT NULL,
@@ -65,6 +65,36 @@ db.exec(\`
   );
 undefined\`);
 
+class SQLiteSessionStore extends session.Store {
+  constructor(database) { super(); this.db = database; }
+  get(sid, callback) {
+    try {
+      const row = this.db.prepare("SELECT sess,expires_at FROM sessions WHERE sid=?").get(sid);
+      if (!row) return callback(null, null);
+      if (row.expires_at <= Date.now()) { this.destroy(sid, () => {}); return callback(null, null); }
+      callback(null, JSON.parse(row.sess));
+    } catch (error) { callback(error); }
+  }
+  set(sid, sess, callback = () => {}) {
+    try {
+      const expires = sess.cookie?.expires ? new Date(sess.cookie.expires).getTime() : Date.now() + 12 * 60 * 60 * 1000;
+      this.db.prepare("INSERT INTO sessions(sid,sess,expires_at) VALUES (?,?,?) ON CONFLICT(sid) DO UPDATE SET sess=excluded.sess,expires_at=excluded.expires_at")
+        .run(sid, JSON.stringify(sess), expires);
+      callback(null);
+    } catch (error) { callback(error); }
+  }
+  destroy(sid, callback = () => {}) {
+    try { this.db.prepare("DELETE FROM sessions WHERE sid=?").run(sid); callback(null); }
+    catch (error) { callback(error); }
+  }
+  touch(sid, sess, callback = () => {}) {
+    try {
+      const expires = sess.cookie?.expires ? new Date(sess.cookie.expires).getTime() : Date.now() + 12 * 60 * 60 * 1000;
+      this.db.prepare("UPDATE sessions SET expires_at=?,sess=? WHERE sid=?").run(expires, JSON.stringify(sess), sid);
+      callback(null);
+    } catch (error) { callback(error); }
+  }
+}
 function addColumnIfMissing(table, column, definition) {
   const columns = db.prepare("PRAGMA table_info(" + table + ")").all();
   if (!columns.some(row => row.name === column)) db.exec("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
@@ -242,6 +272,7 @@ app.use(helmet({ contentSecurityPolicy: false }));
 app.use(express.json({ limit: "1mb", verify: (req, res, buffer) => { req.rawBody = Buffer.from(buffer); } }));
 app.use(express.urlencoded({ extended: false, limit: "32kb" }));
 app.use(session({
+  store: new SQLiteSessionStore(db),
   name: "smch.sid", secret: process.env.SESSION_SECRET || "development-only-change-me",
   resave: false, saveUninitialized: false,
   cookie: { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 1000 * 60 * 60 * 12 }
@@ -441,4 +472,4 @@ if (process.env.NODE_ENV === "production") {
   if (missing.length) throw new Error("Production startup blocked: configure a SESSION_SECRET of at least 32 characters.");
   if (!getEncryptionKey()) throw new Error("Production startup blocked: configure TOKEN_ENCRYPTION_KEY with exactly 32 random bytes.");
 }
-app.listen(port, () => console.log("Social Media Chat Hub listening on port " + port));
+app.listen(port, () => {\n  db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(Date.now());\n  console.log("Social Media Chat Hub listening on port " + port);\n});
