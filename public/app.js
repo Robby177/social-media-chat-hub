@@ -88,12 +88,26 @@ async function loadHealth() {
   try {
     const health = await api("/api/health");
     const enabled = health.autoRepliesEnabled;
-    $("automation-state").textContent = enabled ? (health.aiConfigured ? "Rules + AI active" : "Rules active") : "Automation off";
-    $("automation-state").previousElementSibling.style.background = enabled ? "#26b47a" : "#a6aebb";
+    $("automation-state").textContent = enabled ? (health.aiConfigured ? "Rules + AI active" : "Rules active") : (health.masterEnabled ? "Automation off" : "Disabled by administrator");
+    $("automation-toggle").setAttribute("aria-pressed", String(Boolean(health.userEnabled)));
+    $("automation-toggle").querySelector(".toggle-hint").textContent = health.userEnabled ? "Pause" : "Enable";
+    $("automation-toggle").disabled = !health.masterEnabled;
+    $("automation-toggle").title = health.masterEnabled ? "Turn automatic replies on or off for this workspace" : "The site administrator must enable AUTO_REPLY_ENABLED on the server first.";
+    $("automation-toggle").querySelector(".pulse-dot").style.background = enabled ? "#26b47a" : "#a6aebb";
     $("ai-status").textContent = health.aiConfigured ? "AI configured" : "AI not configured";
     $("system-status-text").textContent = "System ready";
   } catch { $("system-status-text").textContent = "Status unavailable"; $("ai-status").textContent = "Status unavailable"; }
 }
+$("automation-toggle").addEventListener("click", async () => {
+  const enabled = $("automation-toggle").getAttribute("aria-pressed") !== "true";
+  $("automation-toggle").disabled = true;
+  try {
+    await api("/api/settings/automation", { method: "PATCH", body: JSON.stringify({ enabled }) });
+    toast(enabled ? "Automatic replies enabled for this workspace." : "Automatic replies paused.");
+    await loadHealth();
+  } catch (error) { toast(error.message, true); }
+  finally { $("automation-toggle").disabled = false; }
+});
 async function loadConnections() {
   try {
     connections = await api("/api/connections");
