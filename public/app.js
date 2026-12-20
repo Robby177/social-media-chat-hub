@@ -1,0 +1,57 @@
+const $ = (id) => document.getElementById(id);
+let messages = [];
+let activeKey = null;
+let conversations = [];
+const keyOf = (m) => m.platform + ":" + m.contact_id;
+async function api(url, options = {}) {
+  const response = await fetch(url, { ...options, headers: { "content-type": "application/json", ...(options.headers || {}) } });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "Request failed");
+  return data;
+}
+function showApp() { $("login-screen").hidden = true; $("app-screen").hidden = false; loadMessages(); }
+async function checkSession() { try { const s = await api("/api/session"); if (s.authenticated) showApp(); } catch {} }
+$("login-form").addEventListener("submit", async (e) => {
+  e.preventDefault(); $("login-error").textContent = "";
+  try { await api("/api/login", { method: "POST", body: JSON.stringify({ password: $("password").value }) }); showApp(); }
+  catch (err) { $("login-error").textContent = err.message; }
+});
+$("logout").addEventListener("click", async () => { await api("/api/logout", { method: "POST" }); location.reload(); });
+$("refresh").addEventListener("click", loadMessages);
+function renderList() {
+  const map = new Map();
+  messages.forEach(m => map.set(keyOf(m), m));
+  conversations = [...map.entries()].map(([key,last]) => ({ key,last })).reverse();
+  $("message-count").textContent = String(conversations.length);
+  $("conversation-items").innerHTML = "";
+  if (!conversations.length) { $("conversation-items").innerHTML = '<p class="empty">No messages yet. Connect a channel and send a test message.</p>'; return; }
+  conversations.forEach(({key,last}) => {
+    const button = document.createElement("button"); button.className = "conversation" + (key === activeKey ? " selected" : "");
+    const avatar = document.createElement("span"); avatar.className = "avatar"; avatar.textContent = (last.contact_name || "?").slice(0,1).toUpperCase();
+    const info = document.createElement("span"); const name = document.createElement("strong"); name.textContent = last.contact_name || last.contact_id;
+    const preview = document.createElement("small"); preview.textContent = last.platform + " · " + last.body.slice(0,42);
+    info.append(name,preview); button.append(avatar,info); button.addEventListener("click",()=>selectConversation(key)); $("conversation-items").append(button);
+  });
+}
+function selectConversation(key) {
+  activeKey = key; const current = messages.filter(m => keyOf(m) === key); if (!current.length) return;
+  $("chat-empty").hidden = true; $("chat-active").hidden = false;
+  $("chat-name").textContent = current[0].contact_name || current[0].contact_id;
+  $("chat-platform").textContent = current[0].platform;
+  $("chat-avatar").textContent = ($("chat-name").textContent || "?").slice(0,1).toUpperCase();
+  $("chat-messages").innerHTML = "";
+  current.forEach(m => { const bubble = document.createElement("div"); bubble.className = "bubble " + m.direction; bubble.textContent = m.body; const time = document.createElement("time"); time.textContent = new Date(m.created_at + " UTC").toLocaleString(); bubble.append(time); $("chat-messages").append(bubble); });
+  $("chat-messages").scrollTop = $("chat-messages").scrollHeight; renderList();
+}
+async function loadMessages() {
+  try { messages = await api("/api/messages"); renderList(); if (activeKey && messages.some(m => keyOf(m) === activeKey)) selectConversation(activeKey); }
+  catch (err) { console.error(err); }
+}
+$("send-form").addEventListener("submit", async (e) => {
+  e.preventDefault(); if (!activeKey) return;
+  const [platform, ...rest] = activeKey.split(":"); const contactId = rest.join(":"); const text = $("reply-text").value.trim(); if (!text) return;
+  try { await api("/api/send", { method: "POST", body: JSON.stringify({ platform, contactId, text }) }); $("reply-text").value = ""; await loadMessages(); }
+  catch (err) { alert(err.message); }
+});
+checkSession();
+setInterval(() => { if (!$("app-screen").hidden) loadMessages(); }, 15000);
