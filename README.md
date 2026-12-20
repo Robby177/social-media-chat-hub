@@ -36,7 +36,7 @@ npm start
 ```bash
 curl -X POST "https://api.telegram.org/botYOUR_TOKEN/setWebhook" \
   -H "content-type: application/json" \
-  -d '{"url":"https://YOUR_DOMAIN/webhooks/telegram"}'
+  -d '{"url":"https://YOUR_DOMAIN/webhooks/telegram","secret_token":"YOUR_TELEGRAM_WEBHOOK_SECRET"}'
 ```
 
 ### WhatsApp and Facebook Messenger
