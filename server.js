@@ -297,6 +297,7 @@ app.post("/api/login", (req, res) => {
 });
 app.post("/api/logout", (req, res) => req.session.destroy(() => res.json({ ok: true })));
 app.get("/api/session", (req, res) => res.json({ authenticated: Boolean(req.session?.userId), email: req.session?.email || null }));
+app.get("/health", (req, res) => res.status(200).json({ ok: true, service: "social-media-chat-hub" }));
 app.get("/api/health", requireAuth, (req, res) => {
   const preferences = db.prepare("SELECT auto_reply_enabled FROM users WHERE id=?").get(req.session.userId);
   res.json({ ok: true, autoRepliesEnabled: Boolean(preferences?.auto_reply_enabled) && process.env.AUTO_REPLY_ENABLED === "true", userEnabled: Boolean(preferences?.auto_reply_enabled), masterEnabled: process.env.AUTO_REPLY_ENABLED === "true", aiConfigured: Boolean(openai) });
