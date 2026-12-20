@@ -44,9 +44,9 @@ $("auth-form").addEventListener("submit", async event => {
   $("auth-error").textContent = "";
   try {
     const endpoint = authMode === "register" ? "/api/register" : "/api/login";
-    await api(endpoint, { method: "POST", body: JSON.stringify({ email: $("email").value.trim(), password: $("password").value }) });
+    const result = await api(endpoint, { method: "POST", body: JSON.stringify({ email: $("email").value.trim(), password: $("password").value }) });
     $("password").value = "";
-    showApp();
+    showApp(result.email);
   } catch (error) { $("auth-error").textContent = error.message; }
   finally { button.disabled = false; }
 });
