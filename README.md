@@ -1,8 +1,8 @@
 # Social Media Chat Hub
 
-A starter unified inbox for **WhatsApp Business Platform**, **Facebook Messenger**, and **Telegram**. It includes a web dashboard, webhook receivers, outbound messaging routes, SQLite message history, and optional AI auto-replies.
+A multi-user unified inbox foundation for **WhatsApp Business Platform**, **Facebook Messenger**, and **Telegram**. It includes email/password registration, private workspaces, SQLite message history, reply rules, and optional AI auto-replies.
 
-## Important limitations
+## Multi-user accounts\n\n- Users can register with an email address and a password of at least 12 characters, then sign in to their own workspace.\n- Passwords are stored as salted scrypt hashes. Message history and reply rules are scoped to the signed-in user.\n- Existing legacy records are assigned to the first existing user during migration. Set `OWNER_EMAIL` and `DASHBOARD_PASSWORD` before the first startup if you need to bootstrap an owner account.\n- `TOKEN_ENCRYPTION_KEY` is reserved for encrypted per-user provider credentials. Generate a random 32-byte key and keep it outside Git. Do not rotate it without re-encrypting stored credentials.\n- The current release does not yet provide complete per-user OAuth or token-based linking for every social platform. The channel cards are informational, not proof of a live connection.\n\n## Important limitations
 
 - This is a starter application, not a finished connection to your personal social accounts.
 - WhatsApp and Messenger require eligible Meta business assets, app setup, permissions, tokens, and webhook subscriptions. Personal-account scraping or unofficial automation is not supported.
@@ -16,14 +16,14 @@ A starter unified inbox for **WhatsApp Business Platform**, **Facebook Messenger
 1. Install Node.js 20 or newer.
 2. Copy `.env.example` to `.env`.
 3. Set a strong `SESSION_SECRET` and `DASHBOARD_PASSWORD`.
-4. Run:
+4. Set `OWNER_EMAIL`, `DASHBOARD_PASSWORD`, and a long random `SESSION_SECRET` in `.env`. The owner account is bootstrapped on first startup; later users can register in the website.\n5. Run:
 
 ```bash
 npm install
 npm start
 ```
 
-5. Open http://localhost:3000 and sign in with your dashboard password.
+6. Open http://localhost:3000. Sign in with the bootstrap email/password or create a new account.
 
 ## Configure channels
 
