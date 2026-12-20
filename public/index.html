@@ -15,7 +15,7 @@
     <aside class="sidebar"><div class="brand"><span class="brand-mark small">S</span><strong>Chat Hub</strong></div><p class="eyebrow">WORKSPACE</p><button class="nav active">▣ &nbsp; All messages</button><div class="side-bottom"><span class="status-dot"></span> Your inbox <button id="logout" class="ghost">Log out</button></div></aside>
     <section class="main-panel"><header class="topbar"><div><p class="eyebrow">INBOX</p><h1>Conversations</h1></div><button id="refresh" class="secondary">↻ Refresh</button></header>
       <section class="stats"><article><span>Channels</span><strong>3</strong><small>Telegram · WhatsApp · Messenger</small></article><article><span>Automation</span><strong id="automation-state">Manual</strong><small>Configure server environment to enable AI</small></article><article><span>Availability</span><strong>24/7 server</strong><small>Works while your computer is off</small></article></section>
-      <section class="rules-panel">
+      <section class="rules-panel"><div class="rules-title"><div><p class="eyebrow">YOUR ACCOUNT</p><h2>Connected channels</h2><p class="muted">Each workspace has its own inbox and reply rules. Channel connections are being prepared for secure per-user setup.</p></div></div><div class="rules-list"><span class="rule-chip">Telegram · connect with your own bot token</span><span class="rule-chip">WhatsApp · Meta Business setup required</span><span class="rule-chip">Messenger · Facebook Page permissions required</span><span class="rule-chip">Instagram · Professional account permissions required</span></div></section><section class="rules-panel">
         <div class="rules-title"><div><p class="eyebrow">AUTOMATION</p><h2>Pre-written replies</h2><p class="muted">Matching keyword replies are sent before AI is used.</p></div></div>
         <form id="rule-form" class="rule-form">
           <input id="rule-name" placeholder="Rule name (e.g. Opening hours)" required>
@@ -31,7 +31,7 @@
           <div id="chat-active" hidden><div class="chat-header"><div class="avatar" id="chat-avatar">?</div><div><strong id="chat-name">Contact</strong><small id="chat-platform">Platform</small></div></div><div id="chat-messages" class="chat-messages"></div><form id="send-form" class="send-form"><input id="reply-text" placeholder="Write a reply..." required><button class="primary">Send</button></form></div>
         </div>
       </section>
-      <p class="footnote">Starter version · Configure official API credentials before using real accounts.</p>
+      <p class="footnote">Multi-user workspace · Connect only official business APIs. Never share your passwords or access tokens.</p>
     </section>
   </main>
   <script src="/app.js"></script>
