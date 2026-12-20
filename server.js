@@ -24,6 +24,19 @@ db.exec(`
   );
 `);
 const insertMessage = db.prepare("INSERT INTO messages (platform, contact_id, contact_name, direction, body, external_id) VALUES (?, ?, ?, ?, ?, ?)");
+db.exec(`
+  CREATE TABLE IF NOT EXISTS reply_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    keywords TEXT NOT NULL,
+    reply TEXT NOT NULL,
+    platform TEXT NOT NULL DEFAULT 'all',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+`);
+const listRules = db.prepare("SELECT * FROM reply_rules ORDER BY id DESC");
+const findRule = db.prepare("SELECT * FROM reply_rules WHERE enabled=1 AND (platform='all' OR platform=?) ORDER BY id ASC");
 const openai = process.env.OPENAI_API_KEY ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY }) : null;
 
 app.set("trust proxy", 1);
@@ -70,8 +83,19 @@ async function sendMeta(recipientId, text, product = "messenger") {
   if (!r.ok) throw new Error(data.error?.message || "Meta send failed.");
   return data.message_id || data.messages?.[0]?.id || null;
 }
+async function deliverReply(platform, contactId, reply) {
+  let externalId;
+  if (platform === "telegram") externalId = await sendTelegram(contactId, reply);
+  else if (platform === "whatsapp") externalId = await sendMeta(contactId, reply, "whatsapp");
+  else if (platform === "messenger") externalId = await sendMeta(contactId, reply, "messenger");
+  if (externalId) saveMessage(platform, contactId, contactId, "outbound", reply, externalId);
+}
 async function maybeAutoReply(platform, contactId, body) {
-  if (process.env.AUTO_REPLY_ENABLED !== "true" || !openai) return;
+  if (process.env.AUTO_REPLY_ENABLED !== "true") return;
+  const normalized = String(body || "").toLocaleLowerCase();
+  const rule = findRule.all(platform).find(item => item.keywords.split(",").map(k => k.trim().toLocaleLowerCase()).filter(Boolean).some(keyword => normalized.includes(keyword)));
+  if (rule) { await deliverReply(platform, contactId, rule.reply); return; }
+  if (!openai) return;
   const history = db.prepare("SELECT direction, body FROM messages WHERE platform=? AND contact_id=? ORDER BY id DESC LIMIT 12").all(platform, String(contactId)).reverse();
   const completion = await openai.chat.completions.create({
     model: process.env.OPENAI_MODEL || "gpt-4o-mini",
@@ -81,12 +105,7 @@ async function maybeAutoReply(platform, contactId, body) {
     ]
   });
   const reply = completion.choices[0]?.message?.content?.trim();
-  if (!reply) return;
-  let externalId;
-  if (platform === "telegram") externalId = await sendTelegram(contactId, reply);
-  else if (platform === "whatsapp") externalId = await sendMeta(contactId, reply, "whatsapp");
-  else if (platform === "messenger") externalId = await sendMeta(contactId, reply, "messenger");
-  if (externalId) saveMessage(platform, contactId, contactId, "outbound", reply, externalId);
+  if (reply) await deliverReply(platform, contactId, reply);
 }
 
 app.post("/api/login", (req, res) => {
@@ -99,6 +118,25 @@ app.get("/api/session", (req, res) => res.json({ authenticated: Boolean(req.sess
 app.get("/api/messages", requireAuth, (req, res) => {
   const rows = db.prepare("SELECT * FROM messages ORDER BY id DESC LIMIT 250").all();
   res.json(rows.reverse());
+});
+app.get("/api/reply-rules", requireAuth, (req, res) => res.json(listRules.all()));
+app.post("/api/reply-rules", requireAuth, (req, res) => {
+  const { name, keywords, reply, platform = "all" } = req.body || {};
+  if (!name?.trim() || !keywords?.trim() || !reply?.trim()) return res.status(400).json({ error: "Name, keywords and reply are required." });
+  if (!["all", "telegram", "whatsapp", "messenger"].includes(platform)) return res.status(400).json({ error: "Unsupported platform." });
+  const result = db.prepare("INSERT INTO reply_rules (name, keywords, reply, platform) VALUES (?, ?, ?, ?)").run(name.trim(), keywords.trim(), reply.trim(), platform);
+  res.status(201).json(db.prepare("SELECT * FROM reply_rules WHERE id=?").get(result.lastInsertRowid));
+});
+app.patch("/api/reply-rules/:id", requireAuth, (req, res) => {
+  const rule = db.prepare("SELECT * FROM reply_rules WHERE id=?").get(Number(req.params.id));
+  if (!rule) return res.status(404).json({ error: "Rule not found." });
+  const enabled = req.body.enabled === undefined ? rule.enabled : (req.body.enabled ? 1 : 0);
+  db.prepare("UPDATE reply_rules SET enabled=? WHERE id=?").run(enabled, rule.id);
+  res.json(db.prepare("SELECT * FROM reply_rules WHERE id=?").get(rule.id));
+});
+app.delete("/api/reply-rules/:id", requireAuth, (req, res) => {
+  db.prepare("DELETE FROM reply_rules WHERE id=?").run(Number(req.params.id));
+  res.json({ ok: true });
 });
 app.post("/api/send", requireAuth, async (req, res) => {
   const { platform, contactId, text } = req.body || {};
