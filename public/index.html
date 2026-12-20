@@ -15,6 +15,17 @@
     <aside class="sidebar"><div class="brand"><span class="brand-mark small">S</span><strong>Chat Hub</strong></div><p class="eyebrow">WORKSPACE</p><button class="nav active">▣ &nbsp; All messages</button><div class="side-bottom"><span class="status-dot"></span> Your inbox <button id="logout" class="ghost">Log out</button></div></aside>
     <section class="main-panel"><header class="topbar"><div><p class="eyebrow">INBOX</p><h1>Conversations</h1></div><button id="refresh" class="secondary">↻ Refresh</button></header>
       <section class="stats"><article><span>Channels</span><strong>3</strong><small>Telegram · WhatsApp · Messenger</small></article><article><span>Automation</span><strong id="automation-state">Manual</strong><small>Configure server environment to enable AI</small></article><article><span>Availability</span><strong>24/7 server</strong><small>Works while your computer is off</small></article></section>
+      <section class="rules-panel">
+        <div class="rules-title"><div><p class="eyebrow">AUTOMATION</p><h2>Pre-written replies</h2><p class="muted">Matching keyword replies are sent before AI is used.</p></div></div>
+        <form id="rule-form" class="rule-form">
+          <input id="rule-name" placeholder="Rule name (e.g. Opening hours)" required>
+          <input id="rule-keywords" placeholder="Keywords, separated by commas" required>
+          <textarea id="rule-reply" placeholder="Pre-written reply..." required></textarea>
+          <select id="rule-platform"><option value="all">All channels</option><option value="whatsapp">WhatsApp</option><option value="messenger">Messenger</option><option value="telegram">Telegram</option></select>
+          <button class="primary">Add reply rule</button>
+        </form>
+        <div id="rules-list" class="rules-list"><p class="empty">Loading reply rules...</p></div>
+      </section>
       <section class="inbox"><div class="conversation-list"><div class="list-heading"><strong>Recent messages</strong><span id="message-count">0</span></div><div id="conversation-items" class="conversation-items"><p class="empty">No messages yet. Connect a channel and send a test message.</p></div></div>
         <div class="chat-panel"><div id="chat-empty" class="chat-empty"><div class="chat-icon">✉</div><h2>Your unified inbox</h2><p>Incoming messages from connected channels will appear here.</p></div>
           <div id="chat-active" hidden><div class="chat-header"><div class="avatar" id="chat-avatar">?</div><div><strong id="chat-name">Contact</strong><small id="chat-platform">Platform</small></div></div><div id="chat-messages" class="chat-messages"></div><form id="send-form" class="send-form"><input id="reply-text" placeholder="Write a reply..." required><button class="primary">Send</button></form></div>
