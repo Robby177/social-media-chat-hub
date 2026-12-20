@@ -21,6 +21,7 @@ db.exec(String.raw`
   CREATE TABLE IF NOT EXISTS reply_rules (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, keywords TEXT NOT NULL, reply TEXT NOT NULL, platform TEXT NOT NULL DEFAULT 'all', enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now')));
   CREATE TABLE IF NOT EXISTS processed_events (platform TEXT NOT NULL, external_id TEXT NOT NULL, processed_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY(platform, external_id));
   CREATE TABLE IF NOT EXISTS sessions (sid TEXT PRIMARY KEY, sess TEXT NOT NULL, expires_at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS conversation_metadata (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, platform TEXT NOT NULL, contact_id TEXT NOT NULL, is_starred INTEGER NOT NULL DEFAULT 0, is_archived INTEGER NOT NULL DEFAULT 0, notes TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY(user_id,platform,contact_id));
   CREATE TABLE IF NOT EXISTS channel_connections (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, platform TEXT NOT NULL, account_id TEXT NOT NULL, display_name TEXT NOT NULL, encrypted_token TEXT NOT NULL, metadata_json TEXT NOT NULL DEFAULT '{}', webhook_path TEXT, webhook_secret TEXT, status TEXT NOT NULL DEFAULT 'connected', created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE(platform, account_id));
 `);
 
@@ -329,6 +330,25 @@ app.patch("/api/settings/ai", requireAuth, (req, res) => {
   if (context.length > 6000) return res.status(400).json({ error: "Business context must be 6,000 characters or fewer." });
   db.prepare("UPDATE users SET ai_business_context=? WHERE id=?").run(context.trim(), req.session.userId);
   res.json({ ok: true });
+});
+app.get("/api/conversations/metadata", requireAuth, (req, res) => {
+  const rows = db.prepare("SELECT platform,contact_id,is_starred,is_archived,notes,updated_at FROM conversation_metadata WHERE user_id=?").all(req.session.userId);
+  res.json(rows.map(row => ({ platform: row.platform, contactId: row.contact_id, isStarred: Boolean(row.is_starred), isArchived: Boolean(row.is_archived), notes: row.notes, updatedAt: row.updated_at })));
+});
+app.patch("/api/conversations/:platform/:contactId", requireAuth, (req, res) => {
+  const platform = String(req.params.platform || "");
+  const contactId = String(req.params.contactId || "");
+  if (!["telegram","whatsapp","messenger","instagram"].includes(platform) || !contactId || contactId.length > 200) return res.status(400).json({ error: "Invalid conversation." });
+  const exists = db.prepare("SELECT 1 FROM messages WHERE user_id=? AND platform=? AND contact_id=? LIMIT 1").get(req.session.userId, platform, contactId);
+  if (!exists) return res.status(404).json({ error: "Conversation not found." });
+  const current = db.prepare("SELECT * FROM conversation_metadata WHERE user_id=? AND platform=? AND contact_id=?").get(req.session.userId, platform, contactId) || { is_starred: 0, is_archived: 0, notes: "" };
+  const starred = typeof req.body?.isStarred === "boolean" ? (req.body.isStarred ? 1 : 0) : current.is_starred;
+  const archived = typeof req.body?.isArchived === "boolean" ? (req.body.isArchived ? 1 : 0) : current.is_archived;
+  const notes = typeof req.body?.notes === "string" ? req.body.notes.trim() : current.notes;
+  if (notes.length > 2000) return res.status(400).json({ error: "Conversation notes must be 2,000 characters or fewer." });
+  db.prepare("INSERT INTO conversation_metadata(user_id,platform,contact_id,is_starred,is_archived,notes,updated_at) VALUES (?,?,?,?,?,?,datetime('now')) ON CONFLICT(user_id,platform,contact_id) DO UPDATE SET is_starred=excluded.is_starred,is_archived=excluded.is_archived,notes=excluded.notes,updated_at=datetime('now')")
+    .run(req.session.userId, platform, contactId, starred, archived, notes);
+  res.json({ ok: true, isStarred: Boolean(starred), isArchived: Boolean(archived), notes });
 });
 app.get("/api/messages", requireAuth, (req, res) => {
   const rows = db.prepare("SELECT * FROM messages WHERE user_id=? ORDER BY id DESC LIMIT 300").all(req.session.userId);
