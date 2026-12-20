@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101827"><title>Social Media Chat Hub</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main id="login-screen" class="login-wrap">
+    <section class="login-card"><div class="brand-mark">S</div><p class="eyebrow">YOUR MESSAGES, TOGETHER</p><h1>Social Media<br>Chat Hub</h1><p class="muted">Sign in to your unified inbox.</p>
+      <form id="login-form"><label for="password">Dashboard password</label><input id="password" type="password" autocomplete="current-password" required><button class="primary">Sign in</button><p id="login-error" class="error"></p></form>
+    </section>
+  </main>
+  <main id="app-screen" class="app-shell" hidden>
+    <aside class="sidebar"><div class="brand"><span class="brand-mark small">S</span><strong>Chat Hub</strong></div><p class="eyebrow">WORKSPACE</p><button class="nav active">▣ &nbsp; All messages</button><div class="side-bottom"><span class="status-dot"></span> Your inbox <button id="logout" class="ghost">Log out</button></div></aside>
+    <section class="main-panel"><header class="topbar"><div><p class="eyebrow">INBOX</p><h1>Conversations</h1></div><button id="refresh" class="secondary">↻ Refresh</button></header>
+      <section class="stats"><article><span>Channels</span><strong>3</strong><small>Telegram · WhatsApp · Messenger</small></article><article><span>Automation</span><strong id="automation-state">Manual</strong><small>Configure server environment to enable AI</small></article><article><span>Availability</span><strong>24/7 server</strong><small>Works while your computer is off</small></article></section>
+      <section class="inbox"><div class="conversation-list"><div class="list-heading"><strong>Recent messages</strong><span id="message-count">0</span></div><div id="conversation-items" class="conversation-items"><p class="empty">No messages yet. Connect a channel and send a test message.</p></div></div>
+        <div class="chat-panel"><div id="chat-empty" class="chat-empty"><div class="chat-icon">✉</div><h2>Your unified inbox</h2><p>Incoming messages from connected channels will appear here.</p></div>
+          <div id="chat-active" hidden><div class="chat-header"><div class="avatar" id="chat-avatar">?</div><div><strong id="chat-name">Contact</strong><small id="chat-platform">Platform</small></div></div><div id="chat-messages" class="chat-messages"></div><form id="send-form" class="send-form"><input id="reply-text" placeholder="Write a reply..." required><button class="primary">Send</button></form></div>
+        </div>
+      </section>
+      <p class="footnote">Starter version · Configure official API credentials before using real accounts.</p>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body></html>
