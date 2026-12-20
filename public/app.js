@@ -20,8 +20,15 @@ async function loadHealth() {
 async function checkSession() { try { const s = await api("/api/session"); if (s.authenticated) showApp(); } catch {} }
 $("login-form").addEventListener("submit", async (e) => {
   e.preventDefault(); $("login-error").textContent = "";
-  try { await api("/api/login", { method: "POST", body: JSON.stringify({ password: $("password").value }) }); showApp(); }
+  try { await api("/api/login", { method: "POST", body: JSON.stringify({ email: $("email").value, password: $("password").value }) }); showApp(); }
   catch (err) { $("login-error").textContent = err.message; }
+});
+$("register-button").addEventListener("click", async () => {
+  $("login-error").textContent = "";
+  try {
+    await api("/api/register", { method: "POST", body: JSON.stringify({ email: $("email").value, password: $("password").value }) });
+    showApp();
+  } catch (err) { $("login-error").textContent = err.message; }
 });
 $("logout").addEventListener("click", async () => { await api("/api/logout", { method: "POST" }); location.reload(); });
 $("refresh").addEventListener("click", loadMessages);
