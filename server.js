@@ -121,7 +121,7 @@ const findRules = db.prepare(
 const claimEvent = db.prepare("INSERT OR IGNORE INTO processed_events (platform, external_id) VALUES (?, ?)");
 const acceptInboundTransaction = db.transaction((platform, contactId, contactName, body, id, userId) => {
   if (id) {
-    const claimed = claimEvent.run(platform, String(userId) + ":" + platform, id);
+    const claimed = claimEvent.run(String(userId) + ":" + platform, id);
     if (claimed.changes === 0) return false;
   }
   saveMessage(platform, contactId, contactName, "inbound", body, id, userId);
