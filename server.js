@@ -257,6 +257,7 @@ app.use(session({
 app.use("/api/login", rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false }));
 app.use("/api/register", rateLimit({ windowMs: 60 * 60 * 1000, limit: 8, standardHeaders: true, legacyHeaders: false }));
 app.use("/api", rateLimit({ windowMs: 60 * 1000, limit: 180, standardHeaders: true, legacyHeaders: false }));
+app.use("/api", (req, res, next) => { res.set("Cache-Control", "no-store"); next(); });
 app.use(express.static(path.join(__dirname, "public")));
 
 let owner = db.prepare("SELECT id FROM users ORDER BY id LIMIT 1").get();
