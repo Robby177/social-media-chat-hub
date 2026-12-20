@@ -174,6 +174,13 @@ async function sendReply(userId, platform, contactId, text) {
       body: JSON.stringify({ recipient: { id: contactId }, messaging_type: "RESPONSE", message: { text } })
     });
     externalId = data.message_id || null;
+  } else if (platform === "instagram") {
+    const meta = JSON.parse(connection.metadata_json || "{}");
+    const data = await metaRequest("https://graph.instagram.com/" + graphVersion + "/" + meta.instagramUserId + "/messages", token, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ recipient: { id: contactId }, message: { text } })
+    });
+    externalId = data.message_id || null;
   } else if (platform === "whatsapp") {
     const meta = JSON.parse(connection.metadata_json || "{}");
     const data = await metaRequest("https://graph.facebook.com/" + graphVersion + "/" + meta.phoneNumberId + "/messages", token, {
@@ -308,7 +315,7 @@ app.post("/api/reply-rules", requireAuth, (req, res) => {
   const { name, keywords, reply, platform = "all" } = req.body || {};
   if (![name, keywords, reply].every(value => typeof value === "string" && value.trim())) return res.status(400).json({ error: "Enter a rule name, keywords and reply." });
   if (name.length > 100 || keywords.length > 1000 || reply.length > 4000) return res.status(400).json({ error: "One of the rule fields is too long." });
-  if (!["all", "telegram", "whatsapp", "messenger"].includes(platform)) return res.status(400).json({ error: "Unsupported channel." });
+  if (!["all", "telegram", "whatsapp", "messenger", "instagram"].includes(platform)) return res.status(400).json({ error: "Unsupported channel." });
   const clean = [...new Set(keywords.split(",").map(value => value.trim()).filter(Boolean))].join(", ");
   const result = db.prepare("INSERT INTO reply_rules(user_id,name,keywords,reply,platform) VALUES (?,?,?,?,?)").run(req.session.userId, name.trim(), clean, reply.trim(), platform);
   res.status(201).json(db.prepare("SELECT * FROM reply_rules WHERE id=? AND user_id=?").get(result.lastInsertRowid, req.session.userId));
@@ -328,7 +335,7 @@ app.delete("/api/reply-rules/:id", requireAuth, (req, res) => {
 });
 app.post("/api/send", requireAuth, async (req, res) => {
   const { platform, contactId, text } = req.body || {};
-  if (!["telegram", "whatsapp", "messenger"].includes(platform) || !contactId || typeof text !== "string" || !text.trim()) return res.status(400).json({ error: "Choose a channel and enter a message." });
+  if (!["telegram", "whatsapp", "messenger", "instagram"].includes(platform) || !contactId || typeof text !== "string" || !text.trim()) return res.status(400).json({ error: "Choose a channel and enter a message." });
   if (text.length > 4000) return res.status(400).json({ error: "Message is too long." });
   try { await sendReply(req.session.userId, platform, String(contactId), text.trim()); res.json({ ok: true }); }
   catch (error) { res.status(502).json({ error: error.message }); }
@@ -385,6 +392,23 @@ app.post("/api/connections/meta", requireAuth, async (req, res) => {
     res.status(400).json({ error: error.message });
   }
 });
+app.post("/api/connections/instagram", requireAuth, async (req, res) => {
+  const token = String(req.body?.token || "").trim();
+  const instagramUserId = String(req.body?.instagramUserId || "").trim();
+  if (!token || token.length > 500 || !/^\d{5,30}$/.test(instagramUserId)) {
+    return res.status(400).json({ error: "Enter your Instagram professional account ID and its Instagram access token." });
+  }
+  try {
+    const profile = await metaRequest("https://graph.instagram.com/" + graphVersion + "/" + encodeURIComponent(instagramUserId) + "?fields=id,username", token);
+    if (String(profile.id) !== instagramUserId) throw new Error("The Instagram account ID does not match the token.");
+    db.prepare("INSERT INTO channel_connections(user_id,platform,account_id,display_name,encrypted_token,metadata_json) VALUES (?,?,?,?,?,?)")
+      .run(req.session.userId, "instagram", instagramUserId, "@" + (profile.username || instagramUserId), encrypt(token), JSON.stringify({ instagramUserId }));
+    res.status(201).json({ ok: true, connection: { platform: "instagram", displayName: "@" + (profile.username || instagramUserId) } });
+  } catch (error) {
+    if (String(error.code || "").includes("SQLITE_CONSTRAINT")) return res.status(409).json({ error: "This Instagram account is already connected to a workspace." });
+    res.status(400).json({ error: error.message });
+  }
+});
 app.delete("/api/connections/:id", requireAuth, async (req, res) => {
   const row = db.prepare("SELECT * FROM channel_connections WHERE id=? AND user_id=?").get(Number(req.params.id), req.session.userId);
   if (!row) return res.status(404).json({ error: "Connection not found." });
@@ -408,8 +432,8 @@ app.post("/webhooks/meta", (req, res) => {
       for (const entry of req.body?.entry || []) {
         for (const event of entry.messaging || []) {
           if (event.message?.text && !event.message.is_echo && event.sender?.id) {
-            const connection = db.prepare("SELECT * FROM channel_connections WHERE platform='messenger' AND account_id=?").get(String(entry.id));
-            if (connection) await handleInbound(connection.user_id, "messenger", event.sender.id, event.sender.id, event.message.text, event.message.mid);
+            const connection = db.prepare("SELECT * FROM channel_connections WHERE platform IN ('messenger','instagram') AND account_id=?").get(String(entry.id));
+            if (connection) await handleInbound(connection.user_id, connection.platform, event.sender.id, event.sender.id, event.message.text, event.message.mid);
           }
         }
         for (const change of entry.changes || []) {
@@ -450,4 +474,7 @@ if (process.env.NODE_ENV === "production") {
   if (missing.length) throw new Error("Production startup blocked: configure a SESSION_SECRET of at least 32 characters.");
   if (!getEncryptionKey()) throw new Error("Production startup blocked: configure TOKEN_ENCRYPTION_KEY with exactly 32 random bytes.");
 }
-app.listen(port, () => {\n  db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(Date.now());\n  console.log("Social Media Chat Hub listening on port " + port);\n});
+app.listen(port, () => {
+  db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(Date.now());
+  console.log("Social Media Chat Hub listening on port " + port);
+});
