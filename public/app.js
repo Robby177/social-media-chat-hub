@@ -82,7 +82,7 @@ document.querySelectorAll("[data-view]").forEach(button => button.addEventListen
 $("refresh").addEventListener("click", loadAll);
 
 async function loadAll() {
-  await Promise.allSettled([loadMessages(), loadConnections(), loadRules(), loadHealth()]);
+  await Promise.allSettled([loadMessages(), loadConnections(), loadRules(), loadHealth(), loadAISettings()]);
 }
 async function loadHealth() {
   try {
@@ -108,6 +108,12 @@ $("automation-toggle").addEventListener("click", async () => {
   } catch (error) { toast(error.message, true); }
   finally { $("automation-toggle").disabled = false; }
 });
+async function loadAISettings() {
+  try {
+    const settings = await api("/api/settings/ai");
+    $("ai-business-context").value = settings.businessContext || "";
+  } catch (error) { $("ai-context-error").textContent = error.message; }
+}
 async function loadConnections() {
   try {
     connections = await api("/api/connections");
@@ -296,6 +302,18 @@ async function loadRules() {
     });
   } catch (error) { toast(error.message, true); }
 }
+$("ai-context-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector("button");
+  button.disabled = true;
+  $("ai-context-error").textContent = "";
+  try {
+    await api("/api/settings/ai", { method: "PATCH", body: JSON.stringify({ businessContext: $("ai-business-context").value }) });
+    toast("AI business information saved privately to this workspace.");
+  } catch (error) { $("ai-context-error").textContent = error.message; }
+  finally { button.disabled = false; }
+});
+
 $("rule-form").addEventListener("submit", async event => {
   event.preventDefault();
   const button = $("rule-form").querySelector("button");
