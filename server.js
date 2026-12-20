@@ -439,8 +439,9 @@ app.post("/webhooks/meta", (req, res) => {
       for (const entry of req.body?.entry || []) {
         for (const event of entry.messaging || []) {
           if (event.message?.text && !event.message.is_echo && event.sender?.id) {
-            const connection = db.prepare("SELECT * FROM channel_connections WHERE platform IN ('messenger','instagram') AND account_id=?").get(String(entry.id));
-            if (connection) await handleInbound(connection.user_id, connection.platform, event.sender.id, event.sender.id, event.message.text, event.message.mid);
+            const platform = req.body?.object === "instagram" ? "instagram" : "messenger";
+            const connection = db.prepare("SELECT * FROM channel_connections WHERE platform=? AND account_id=?").get(platform, String(entry.id));
+            if (connection) await handleInbound(connection.user_id, platform, event.sender.id, event.sender.id, event.message.text, event.message.mid);
           }
         }
         for (const change of entry.changes || []) {
