@@ -378,11 +378,18 @@ app.post("/api/connections/meta", requireAuth, async (req, res) => {
       if (!me.id) throw new Error("Meta did not return a Page identity. Use a Page access token.");
       accountId = String(me.id); displayName = me.name || "Facebook Page";
       metadata.pageId = accountId;
+      await metaRequest("https://graph.facebook.com/" + graphVersion + "/" + encodeURIComponent(accountId) + "/subscribed_apps?subscribed_fields=messages", token, { method: "POST" });
     } else {
       if (!phoneNumberId) throw new Error("Enter your WhatsApp Phone Number ID.");
-      const phone = await metaRequest("https://graph.facebook.com/" + graphVersion + "/" + encodeURIComponent(phoneNumberId) + "?fields=id,display_phone_number,verified_name", token);
+      const phone = await metaRequest("https://graph.facebook.com/" + graphVersion + "/" + encodeURIComponent(phoneNumberId) + "?fields=id,display_phone_number,verified_name,whatsapp_business_account", token);
       accountId = String(phone.id); displayName = phone.verified_name || phone.display_phone_number || "WhatsApp Business";
       metadata.phoneNumberId = accountId;
+      metadata.wabaId = phone.whatsapp_business_account?.id || null;
+      if (metadata.wabaId) {
+        await metaRequest("https://graph.facebook.com/" + graphVersion + "/" + encodeURIComponent(metadata.wabaId) + "/subscribed_apps", token, { method: "POST" });
+      } else {
+        throw new Error("Meta did not return the WhatsApp Business Account ID. Check the token permissions and Phone Number ID.");
+      }
     }
     db.prepare("INSERT INTO channel_connections(user_id,platform,account_id,display_name,encrypted_token,metadata_json) VALUES (?,?,?,?,?,?)")
       .run(req.session.userId, platform, accountId, displayName, encrypt(token), JSON.stringify(metadata));
