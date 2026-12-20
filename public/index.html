@@ -1,38 +1,104 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101827"><title>Social Media Chat Hub</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10172a">
+  <meta name="description" content="Manage customer conversations and automated replies from one secure workspace.">
+  <title>Social Hub — Unified Inbox</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <main id="login-screen" class="login-wrap">
-    <section class="login-card"><div class="brand-mark">S</div><p class="eyebrow">YOUR MESSAGES, TOGETHER</p><h1>Social Media<br>Chat Hub</h1><p class="muted">Sign in to your unified inbox.</p>
-      <form id="login-form"><label for="password">Dashboard password</label><input id="password" type="password" autocomplete="current-password" required><button class="primary">Sign in</button><p id="login-error" class="error"></p></form>
-    </section>
-  </main>
-  <main id="app-screen" class="app-shell" hidden>
-    <aside class="sidebar"><div class="brand"><span class="brand-mark small">S</span><strong>Chat Hub</strong></div><p class="eyebrow">WORKSPACE</p><button class="nav active">▣ &nbsp; All messages</button><div class="side-bottom"><span class="status-dot"></span> Your inbox <button id="logout" class="ghost">Log out</button></div></aside>
-    <section class="main-panel"><header class="topbar"><div><p class="eyebrow">INBOX</p><h1>Conversations</h1></div><button id="refresh" class="secondary">↻ Refresh</button></header>
-      <section class="stats"><article><span>Channels</span><strong>3</strong><small>Telegram · WhatsApp · Messenger</small></article><article><span>Automation</span><strong id="automation-state">Manual</strong><small>Configure server environment to enable AI</small></article><article><span>Availability</span><strong>24/7 server</strong><small>Works while your computer is off</small></article></section>
-      <section class="rules-panel">
-        <div class="rules-title"><div><p class="eyebrow">AUTOMATION</p><h2>Pre-written replies</h2><p class="muted">Matching keyword replies are sent before AI is used.</p></div></div>
-        <form id="rule-form" class="rule-form">
-          <input id="rule-name" placeholder="Rule name (e.g. Opening hours)" required>
-          <input id="rule-keywords" placeholder="Keywords, separated by commas" required>
-          <textarea id="rule-reply" placeholder="Pre-written reply..." required></textarea>
-          <select id="rule-platform"><option value="all">All channels</option><option value="whatsapp">WhatsApp</option><option value="messenger">Messenger</option><option value="telegram">Telegram</option></select>
-          <button class="primary">Add reply rule</button>
+  <main id="auth-screen" class="auth-screen">
+    <div class="auth-art">
+      <div class="auth-brand"><span class="brand-symbol">S</span><span>social<span class="brand-light">hub</span></span></div>
+      <div class="auth-message"><span class="eyebrow light">ONE WORKSPACE. EVERY CONVERSATION.</span><h1>Customer conversations,<br><em>without the chaos.</em></h1><p>Bring your messaging channels together, respond faster and keep every customer conversation organised.</p><div class="auth-pills"><span>WhatsApp Business</span><span>Messenger</span><span>Telegram</span><span>Instagram</span></div></div>
+      <div class="auth-foot">Built for teams that care about every reply.</div>
+    </div>
+    <section class="auth-side">
+      <div class="auth-form-wrap">
+        <div class="mobile-brand"><span class="brand-symbol">S</span> social<span class="brand-light">hub</span></div>
+        <span class="eyebrow" id="auth-eyebrow">WELCOME BACK</span>
+        <h2 id="auth-title">Sign in to your workspace</h2>
+        <p class="auth-subtitle" id="auth-subtitle">Pick up where your team left off.</p>
+        <form id="auth-form" class="auth-form">
+          <label for="email">Email address</label>
+          <input id="email" type="email" autocomplete="email" placeholder="you@company.com" required>
+          <label for="password">Password</label>
+          <input id="password" type="password" autocomplete="current-password" minlength="12" placeholder="At least 12 characters" required>
+          <button class="btn btn-primary btn-wide" id="auth-submit">Sign in <span>→</span></button>
+          <p id="auth-error" class="form-error" role="alert"></p>
         </form>
-        <div id="rules-list" class="rules-list"><p class="empty">Loading reply rules...</p></div>
-      </section>
-      <section class="inbox"><div class="conversation-list"><div class="list-heading"><strong>Recent messages</strong><span id="message-count">0</span></div><div id="conversation-items" class="conversation-items"><p class="empty">No messages yet. Connect a channel and send a test message.</p></div></div>
-        <div class="chat-panel"><div id="chat-empty" class="chat-empty"><div class="chat-icon">✉</div><h2>Your unified inbox</h2><p>Incoming messages from connected channels will appear here.</p></div>
-          <div id="chat-active" hidden><div class="chat-header"><div class="avatar" id="chat-avatar">?</div><div><strong id="chat-name">Contact</strong><small id="chat-platform">Platform</small></div></div><div id="chat-messages" class="chat-messages"></div><form id="send-form" class="send-form"><input id="reply-text" placeholder="Write a reply..." required><button class="primary">Send</button></form></div>
-        </div>
-      </section>
-      <p class="footnote">Starter version · Configure official API credentials before using real accounts.</p>
+        <p class="auth-switch"><span id="auth-switch-copy">New to Social Hub?</span> <button id="auth-switch" type="button">Create an account</button></p>
+        <p class="auth-security"><span class="lock">⌑</span> Your workspace is private and protected.</p>
+      </div>
     </section>
   </main>
+
+  <main id="app-screen" class="app-shell" hidden>
+    <aside class="sidebar">
+      <a class="sidebar-brand" href="#"><span class="brand-symbol">S</span><span>social<span class="brand-light">hub</span></span></a>
+      <div class="workspace-label">WORKSPACE</div>
+      <nav class="side-nav" aria-label="Main navigation">
+        <button class="nav-item active" data-view="inbox"><span class="nav-icon">▣</span> Inbox <span class="nav-count" id="nav-inbox-count">0</span></button>
+        <button class="nav-item" data-view="channels"><span class="nav-icon">◈</span> Channels</button>
+        <button class="nav-item" data-view="automation"><span class="nav-icon">✳</span> Automations</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="help-card"><span class="help-icon">?</span><strong>Need a hand?</strong><p>Check setup guidance for your messaging channels.</p><a href="https://github.com/Robby177/social-media-chat-hub" target="_blank" rel="noreferrer">View project docs ↗</a></div>
+        <div class="profile-row"><div class="profile-avatar" id="profile-avatar">U</div><div class="profile-meta"><strong id="profile-email">Your account</strong><small>Personal workspace</small></div><button id="logout" class="logout-btn" title="Sign out" aria-label="Sign out">↗</button></div>
+      </div>
+    </aside>
+
+    <section class="main-area">
+      <header class="topbar">
+        <div><div class="breadcrumb">WORKSPACE <span>/</span> <strong id="breadcrumb-current">Inbox</strong></div><h1 id="page-title">Inbox</h1></div>
+        <div class="top-actions"><span class="system-status"><i></i><span id="system-status-text">System ready</span></span><button id="refresh" class="btn btn-soft"><span>↻</span> Refresh</button></div>
+      </header>
+
+      <section id="view-inbox" class="view-panel">
+        <div class="welcome-row"><div><h2>Your conversations</h2><p>All your customer messages, in one place.</p></div><button id="automation-toggle" class="automation-pill" type="button" aria-pressed="false" title="Turn automatic replies on or off for this workspace"><span class="pulse-dot"></span><span id="automation-state">Automation off</span><span class="toggle-hint">Enable</span></button></div>
+        <div class="metric-grid">
+          <article class="metric-card"><div class="metric-top"><span>Total conversations</span><span class="metric-icon violet">▤</span></div><strong id="metric-conversations">0</strong><small>Across your connected channels</small></article>
+          <article class="metric-card"><div class="metric-top"><span>Messages received</span><span class="metric-icon blue">↙</span></div><strong id="metric-messages">0</strong><small>Saved in your workspace</small></article>
+          <article class="metric-card"><div class="metric-top"><span>Connected channels</span><span class="metric-icon green">◈</span></div><strong id="metric-channels">0</strong><small>Messaging accounts linked</small></article>
+        </div>
+        <section class="inbox-card">
+          <div class="conversation-column"><div class="inbox-heading"><div><h3>Messages</h3><p id="conversation-subtitle">Your latest conversations</p></div><span class="count-badge" id="message-count">0</span></div><div class="conversation-search"><span>⌕</span><input id="conversation-search" placeholder="Search conversations..." aria-label="Search conversations"></div><div id="conversation-items" class="conversation-items"><div class="empty-state">Your conversations will appear here after a channel receives a message.</div></div></div>
+          <div class="chat-column"><div id="chat-empty" class="chat-placeholder"><div class="placeholder-icon">✉</div><h3>Select a conversation</h3><p>Choose a customer from the list to view messages and reply.</p><button class="text-action" data-view="channels">Connect a channel →</button></div>
+            <div id="chat-active" class="chat-active" hidden><div class="chat-topline"><div class="chat-contact"><div class="contact-avatar" id="chat-avatar">C</div><div><strong id="chat-name">Customer</strong><small id="chat-platform">Channel</small></div></div><span class="conversation-live"><i></i> Conversation</span></div><div id="chat-messages" class="chat-messages"></div><form id="send-form" class="composer"><input id="reply-text" placeholder="Write a thoughtful reply..." maxlength="4000" autocomplete="off" required><button class="btn btn-primary" type="submit">Send <span>↗</span></button></form><p class="composer-note">Be kind, clear and helpful. Your reply is sent through the connected channel.</p></div>
+          </div>
+        </section>
+      </section>
+
+      <section id="view-channels" class="view-panel" hidden>
+        <div class="section-intro"><div><h2>Connect your channels</h2><p>Link official business accounts to receive and send customer messages.</p></div><span class="secure-label">⌑ Encrypted credentials</span></div>
+        <div id="connection-list" class="channel-grid">
+          <article class="channel-card" data-platform="telegram"><div class="channel-head"><div class="channel-logo telegram-logo">➤</div><span class="channel-state">Not connected</span></div><h3>Telegram</h3><p>Connect a Telegram bot to manage customer conversations automatically.</p><form id="telegram-connect-form" class="connect-form"><label for="telegram-token">Bot token</label><input id="telegram-token" type="password" placeholder="Paste your BotFather token" autocomplete="off" required><button class="btn btn-primary btn-wide">Connect Telegram</button></form><small class="channel-hint">Create a bot with Telegram's official BotFather.</small></article>
+          <article class="channel-card" data-platform="whatsapp"><div class="channel-head"><div class="channel-logo whatsapp-logo">◉</div><span class="channel-state">Not connected</span></div><h3>WhatsApp Business</h3><p>Connect your WhatsApp Business Platform number using Meta credentials.</p><form id="whatsapp-connect-form" class="connect-form"><label for="whatsapp-phone-id">Phone Number ID</label><input id="whatsapp-phone-id" placeholder="Meta Phone Number ID" required><label for="whatsapp-waba-id">WhatsApp Business Account ID</label><input id="whatsapp-waba-id" placeholder="WABA ID" required><label for="whatsapp-token">Access token</label><input id="whatsapp-token" type="password" placeholder="Paste your Meta access token" autocomplete="off" required><button class="btn btn-primary btn-wide">Connect WhatsApp</button></form><small class="channel-hint">Requires a Meta app and WhatsApp Business Platform access.</small></article>
+          <article class="channel-card" data-platform="messenger"><div class="channel-head"><div class="channel-logo messenger-logo">ϟ</div><span class="channel-state">Not connected</span></div><h3>Facebook Messenger</h3><p>Connect a Facebook Page to bring Messenger conversations into your inbox.</p><form id="messenger-connect-form" class="connect-form"><label for="messenger-token">Page access token</label><input id="messenger-token" type="password" placeholder="Paste your Page access token" autocomplete="off" required><button class="btn btn-primary btn-wide">Connect Messenger</button></form><small class="channel-hint">Requires a Facebook Page and approved Meta permissions.</small></article>
+          <article class="channel-card instagram-card" data-platform="instagram"><div class="channel-head"><div class="channel-logo instagram-logo">◎</div><span class="channel-state">Not connected</span></div><h3>Instagram</h3><p>Connect an Instagram professional account to receive and reply to Instagram DMs.</p><form id="instagram-connect-form" class="connect-form"><label for="instagram-user-id">Instagram professional account ID</label><input id="instagram-user-id" inputmode="numeric" placeholder="Instagram User ID" required><label for="instagram-token">Instagram access token</label><input id="instagram-token" type="password" placeholder="Paste your Instagram access token" autocomplete="off" required><button class="btn btn-primary btn-wide">Connect Instagram</button></form><small class="channel-hint">Business or Creator account only. Requires Instagram messaging permission and webhook subscription.</small></article>
+        </div>
+        <div class="setup-note"><strong>Important setup note</strong><p>Provider tokens are encrypted before storage. Meta webhooks must be configured to point to your deployed HTTPS app, and your Meta app secret and verification token must be set in the server environment.</p></div>
+      </section>
+
+      <section id="view-automation" class="view-panel" hidden>
+        <div class="section-intro"><div><h2>Reply automations</h2><p>Set up consistent answers for common customer questions.</p></div><span class="secure-label">✳ Rules run before AI</span></div>
+        <div class="automation-layout">
+          <section class="panel-card create-rule-card"><div class="panel-heading"><div class="panel-icon">✳</div><div><h3>Create a reply rule</h3><p>Choose words that trigger a saved response.</p></div></div>
+            <form id="rule-form" class="rule-form"><label for="rule-name">Rule name</label><input id="rule-name" placeholder="e.g. Business hours" maxlength="100" required><label for="rule-keywords">Trigger keywords</label><input id="rule-keywords" placeholder="hours, open, closing" maxlength="1000" required><small>Separate keywords with commas. A match on any keyword triggers the reply.</small><label for="rule-reply">Automatic reply</label><textarea id="rule-reply" rows="4" placeholder="Write the response your customer will receive..." maxlength="4000" required></textarea><label for="rule-platform">Apply to channel</label><select id="rule-platform"><option value="all">All connected channels</option><option value="whatsapp">WhatsApp Business</option><option value="messenger">Facebook Messenger</option><option value="telegram">Telegram</option><option value="instagram">Instagram</option></select><button class="btn btn-primary btn-wide">Save reply rule <span>→</span></button><p id="rule-error" class="form-error" role="alert"></p></form>
+          </section>
+          <section class="panel-card rules-library"><div class="rules-library-head"><div><h3>Your saved rules</h3><p>Manage the replies used by your workspace.</p></div><span class="count-badge" id="rules-count">0</span></div><div id="rules-list" class="saved-rules"><div class="empty-state">Your saved reply rules will appear here.</div></div></section>
+        </div>
+        <div class="ai-note"><div class="ai-spark">✧</div><div><strong>AI reply assistant</strong><p>AI replies are an optional fallback after keyword rules. Add your OpenAI API key and verified business information in the server environment, then enable automation only after testing.</p></div><span id="ai-status" class="status-tag">Checking status</span></div>
+      </section>
+      <footer class="app-footer"><span>Social Hub</span><span>Keep conversations human. Let automation handle the routine.</span></footer>
+    </section>
+  </main>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="/app.js"></script>
-</body></html>
+</body>
+</html>
