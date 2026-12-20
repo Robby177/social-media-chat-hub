@@ -6,16 +6,25 @@ const rateLimit = require("express-rate-limit");
 const helmet = require("helmet");
 const Database = require("better-sqlite3");
 const OpenAI = require("openai");
-const path = require("path");
+const path = require("node:path");
 
 const app = express();
 const port = Number(process.env.PORT || 3000);
 const db = new Database(process.env.DATABASE_PATH || "messages.db");
 db.pragma("journal_mode = WAL");
 db.pragma("busy_timeout = 5000");
+db.pragma("foreign_keys = ON");
+
 db.exec(\`
+  CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
   CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
     platform TEXT NOT NULL,
     contact_id TEXT NOT NULL,
     contact_name TEXT,
@@ -26,6 +35,7 @@ db.exec(\`
   );
   CREATE TABLE IF NOT EXISTS reply_rules (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
     keywords TEXT NOT NULL,
     reply TEXT NOT NULL,
@@ -39,71 +49,99 @@ db.exec(\`
     processed_at TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY(platform, external_id)
   );
+  CREATE TABLE IF NOT EXISTS channel_connections (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    platform TEXT NOT NULL,
+    account_id TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    encrypted_token TEXT NOT NULL,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    webhook_path TEXT,
+    webhook_secret TEXT,
+    status TEXT NOT NULL DEFAULT 'connected',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(platform, account_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_messages_user_time ON messages(user_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_rules_user_platform ON reply_rules(user_id, platform, enabled);
+  CREATE INDEX IF NOT EXISTS idx_connections_user ON channel_connections(user_id);
 \`);
 
-const insertMessage = db.prepare(
-  "INSERT INTO messages (platform, contact_id, contact_name, direction, body, external_id) VALUES (?, ?, ?, ?, ?, ?)"
-);
-const listRules = db.prepare("SELECT * FROM reply_rules ORDER BY id DESC");
-const findRules = db.prepare(
-  "SELECT * FROM reply_rules WHERE enabled=1 AND (platform='all' OR platform=?) ORDER BY id ASC"
-);
-const claimEvent = db.prepare("INSERT OR IGNORE INTO processed_events (platform, external_id) VALUES (?, ?)");
-const acceptInboundTransaction = db.transaction((platform, contactId, contactName, body, id) => {
-  if (id) {
-    const claimed = claimEvent.run(platform, id);
-    if (claimed.changes === 0) return false;
-  }
-  saveMessage(platform, contactId, contactName, "inbound", body, id);
-  return true;
-});
-const openai = process.env.OPENAI_API_KEY
-  ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 20000, maxRetries: 1 })
-  : null;
-const conversationQueues = new Map();
-
-app.set("trust proxy", process.env.TRUST_PROXY === "true" ? 1 : false);
-app.use(helmet({ contentSecurityPolicy: false }));
-app.use(express.json({
-  limit: "1mb",
-  verify: (req, res, buffer) => { req.rawBody = Buffer.from(buffer); }
-}));
-app.use(express.urlencoded({ extended: false, limit: "32kb" }));
-app.use(session({
-  name: "smch.sid",
-  secret: process.env.SESSION_SECRET || "development-only-change-me",
-  resave: false,
-  saveUninitialized: false,
-  cookie: {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    maxAge: 1000 * 60 * 60 * 12
-  }
-}));
-app.use("/api/login", rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false }));
-app.use("/api", rateLimit({ windowMs: 60 * 1000, limit: 180, standardHeaders: true, legacyHeaders: false }));
-app.use(express.static(path.join(__dirname, "public")));
-
-function requireAuth(req, res, next) {
-  if (req.session?.authenticated) return next();
-  return res.status(401).json({ error: "Please sign in." });
+function addColumnIfMissing(table, column, definition) {
+  const columns = db.prepare("PRAGMA table_info(" + table + ")").all();
+  if (!columns.some(row => row.name === column)) db.exec("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
 }
-function saveMessage(platform, contactId, contactName, direction, body, externalId = null) {
-  return insertMessage.run(
-    platform, String(contactId), String(contactName || contactId), direction, String(body), externalId ? String(externalId) : null
-  );
+addColumnIfMissing("messages", "user_id", "INTEGER REFERENCES users(id)");
+addColumnIfMissing("reply_rules", "user_id", "INTEGER REFERENCES users(id)");
+addColumnIfMissing("processed_events", "user_id", "INTEGER");
+
+const scrypt = (password, salt) => crypto.scryptSync(password, salt, 64).toString("hex");
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString("hex");
+  return salt + ":" + scrypt(password, salt);
+}
+function verifyPassword(password, stored) {
+  const [salt, hash] = String(stored || "").split(":");
+  if (!salt || !hash) return false;
+  const actual = Buffer.from(scrypt(password, salt), "hex");
+  const expected = Buffer.from(hash, "hex");
+  return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+}
+function getEncryptionKey() {
+  const raw = process.env.TOKEN_ENCRYPTION_KEY || "";
+  if (/^[a-f0-9]{64}$/i.test(raw)) return Buffer.from(raw, "hex");
+  try { const key = Buffer.from(raw, "base64"); return key.length === 32 ? key : null; } catch { return null; }
+}
+function encrypt(value) {
+  const key = getEncryptionKey();
+  if (!key) throw new Error("Account linking is not configured. Add a 32-byte TOKEN_ENCRYPTION_KEY.");
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+  const ciphertext = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
+  return [iv.toString("base64"), cipher.getAuthTag().toString("base64"), ciphertext.toString("base64")].join(".");
+}
+function decrypt(value) {
+  const key = getEncryptionKey();
+  if (!key) throw new Error("TOKEN_ENCRYPTION_KEY is missing.");
+  const [iv, tag, ciphertext] = String(value).split(".");
+  const decipher = crypto.createDecipheriv("aes-256-gcm", key, Buffer.from(iv, "base64"));
+  decipher.setAuthTag(Buffer.from(tag, "base64"));
+  return Buffer.concat([decipher.update(Buffer.from(ciphertext, "base64")), decipher.final()]).toString("utf8");
+}
+function safeEqual(a, b) {
+  const left = Buffer.from(String(a || ""));
+  const right = Buffer.from(String(b || ""));
+  return left.length === right.length && crypto.timingSafeEqual(left, right);
 }
 function normalizeText(value) {
   return String(value || "").normalize("NFKC").toLocaleLowerCase().trim();
 }
-function validPlatform(platform) {
-  return ["telegram", "whatsapp", "messenger"].includes(platform);
+function publicConnection(row) {
+  return { id: row.id, platform: row.platform, accountId: row.account_id, displayName: row.display_name, status: row.status, createdAt: row.created_at };
 }
-function safeEqualText(a, b) {
-  const left = Buffer.from(String(a || ""));
-  const right = Buffer.from(String(b || ""));
-  return left.length === right.length && crypto.timingSafeEqual(left, right);
+function getConnection(userId, platform, accountId) {
+  return db.prepare("SELECT * FROM channel_connections WHERE user_id=? AND platform=? AND account_id=?").get(userId, platform, String(accountId));
+}
+function saveMessage(userId, platform, contactId, contactName, direction, body, externalId = null) {
+  return db.prepare("INSERT INTO messages (user_id,platform,contact_id,contact_name,direction,body,external_id) VALUES (?,?,?,?,?,?,?)")
+    .run(userId, platform, String(contactId), String(contactName || contactId), direction, String(body), externalId ? String(externalId) : null);
+}
+function claimInbound(userId, platform, contactId, contactName, body, externalId) {
+  const id = externalId ? String(externalId) : null;
+  const transaction = db.transaction(() => {
+    if (id) {
+      const claimed = db.prepare("INSERT OR IGNORE INTO processed_events (platform,external_id) VALUES (?,?)").run(String(userId) + ":" + platform, id);
+      if (!claimed.changes) return false;
+    }
+    saveMessage(userId, platform, contactId, contactName, "inbound", body, id);
+    return true;
+  });
+  return transaction();
+}
+function requireAuth(req, res, next) {
+  if (req.session?.userId) return next();
+  return res.status(401).json({ error: "Please sign in to continue." });
 }
 function verifyMetaSignature(req) {
   const secret = process.env.META_APP_SECRET;
@@ -111,279 +149,298 @@ function verifyMetaSignature(req) {
   const signature = req.get("x-hub-signature-256") || "";
   if (!signature.startsWith("sha256=") || !req.rawBody) return false;
   const expected = "sha256=" + crypto.createHmac("sha256", secret).update(req.rawBody).digest("hex");
-  return safeEqualText(signature, expected);
+  return safeEqual(signature, expected);
 }
-function verifyTelegramSecret(req) {
-  const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
-  return !secret || safeEqualText(req.get("x-telegram-bot-api-secret-token"), secret);
-}
-async function parseProviderResponse(response, provider) {
+async function providerJson(response, provider) {
   const raw = await response.text();
   let data = {};
   try { data = raw ? JSON.parse(raw) : {}; } catch {}
   if (!response.ok || data.ok === false || data.error) {
-    const message = data.description || data.error?.message || raw || provider + " request failed.";
-    throw new Error(String(message).slice(0, 500));
+    throw new Error(String(data.description || data.error?.message || provider + " request failed.").slice(0, 300));
   }
   return data;
 }
-async function sendTelegram(chatId, text) {
-  if (!process.env.TELEGRAM_BOT_TOKEN) throw new Error("Telegram is not configured.");
-  const response = await fetch(
-    "https://api.telegram.org/bot" + process.env.TELEGRAM_BOT_TOKEN + "/sendMessage",
-    {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ chat_id: chatId, text }),
-      signal: AbortSignal.timeout(15000)
-    }
-  );
-  const data = await parseProviderResponse(response, "Telegram");
-  return data.result?.message_id ? String(data.result.message_id) : null;
-}
-async function sendMeta(recipientId, text, product = "messenger") {
-  const token = product === "whatsapp"
-    ? (process.env.WHATSAPP_ACCESS_TOKEN || process.env.META_PAGE_ACCESS_TOKEN)
-    : process.env.META_PAGE_ACCESS_TOKEN;
-  if (!token) throw new Error(product + " messaging is not configured.");
-  if (product === "whatsapp" && !process.env.META_PHONE_NUMBER_ID) {
-    throw new Error("META_PHONE_NUMBER_ID is missing.");
-  }
-  const url = product === "whatsapp"
-    ? "https://graph.facebook.com/" + (process.env.META_GRAPH_VERSION || "v21.0") + "/" + process.env.META_PHONE_NUMBER_ID + "/messages"
-    : "https://graph.facebook.com/" + (process.env.META_GRAPH_VERSION || "v21.0") + "/me/messages";
-  const payload = product === "whatsapp"
-    ? { messaging_product: "whatsapp", recipient_type: "individual", to: recipientId, type: "text", text: { preview_url: false, body: text } }
-    : { recipient: { id: recipientId }, messaging_type: "RESPONSE", message: { text } };
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: "Bearer " + token },
-    body: JSON.stringify(payload),
+async function telegramRequest(token, method, payload) {
+  const response = await fetch("https://api.telegram.org/bot" + token + "/" + method, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload),
     signal: AbortSignal.timeout(15000)
   });
-  const data = await parseProviderResponse(response, product === "whatsapp" ? "WhatsApp" : "Messenger");
-  return data.message_id || data.messages?.[0]?.id || null;
+  return providerJson(response, "Telegram");
 }
-async function deliverReply(platform, contactId, reply) {
-  if (!validPlatform(platform)) throw new Error("Unsupported reply platform: " + platform);
-  const text = String(reply || "").trim();
-  if (!text) throw new Error("Reply text is empty.");
-  let externalId;
-  if (platform === "telegram") externalId = await sendTelegram(contactId, text);
-  else if (platform === "whatsapp") externalId = await sendMeta(contactId, text, "whatsapp");
-  else externalId = await sendMeta(contactId, text, "messenger");
-  saveMessage(platform, contactId, contactId, "outbound", text, externalId);
+const graphVersion = process.env.META_GRAPH_VERSION || "v22.0";
+async function metaRequest(url, token, options = {}) {
+  const response = await fetch(url, { ...options, headers: { ...(options.headers || {}), authorization: "Bearer " + token }, signal: AbortSignal.timeout(15000) });
+  return providerJson(response, "Meta");
 }
-function findMatchingRule(platform, body) {
+async function sendReply(userId, platform, contactId, text) {
+  const connection = db.prepare("SELECT * FROM channel_connections WHERE user_id=? AND platform=? ORDER BY id LIMIT 1").get(userId, platform);
+  if (!connection) throw new Error("Connect a " + platform + " account before sending messages.");
+  const token = decrypt(connection.encrypted_token);
+  let externalId = null;
+  if (platform === "telegram") {
+    const data = await telegramRequest(token, "sendMessage", { chat_id: contactId, text });
+    externalId = data.result?.message_id ? String(data.result.message_id) : null;
+  } else if (platform === "messenger") {
+    const data = await metaRequest("https://graph.facebook.com/" + graphVersion + "/me/messages", token, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ recipient: { id: contactId }, messaging_type: "RESPONSE", message: { text } })
+    });
+    externalId = data.message_id || null;
+  } else if (platform === "whatsapp") {
+    const meta = JSON.parse(connection.metadata_json || "{}");
+    const data = await metaRequest("https://graph.facebook.com/" + graphVersion + "/" + meta.phoneNumberId + "/messages", token, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to: contactId, type: "text", text: { preview_url: false, body: text } })
+    });
+    externalId = data.messages?.[0]?.id || null;
+  } else throw new Error("Unsupported platform.");
+  saveMessage(userId, platform, contactId, contactId, "outbound", text, externalId);
+}
+const openai = process.env.OPENAI_API_KEY ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 20000, maxRetries: 1 }) : null;
+const queues = new Map();
+function matchingRule(userId, platform, body) {
   const normalized = normalizeText(body);
-  if (!normalized) return null;
-  return findRules.all(platform).find(rule =>
-    String(rule.keywords || "").split(",")
-      .map(normalizeText)
-      .filter(Boolean)
-      .some(keyword => normalized.includes(keyword))
-  ) || null;
+  return db.prepare("SELECT * FROM reply_rules WHERE user_id=? AND enabled=1 AND (platform='all' OR platform=?) ORDER BY id ASC")
+    .all(userId, platform).find(rule => rule.keywords.split(",").map(normalizeText).filter(Boolean).some(word => normalized.includes(word))) || null;
 }
-async function generateAIReply(platform, contactId) {
+async function aiReply(userId, platform, contactId) {
   if (!openai) return null;
-  const history = db.prepare(
-    "SELECT direction, body FROM messages WHERE platform=? AND contact_id=? ORDER BY id DESC LIMIT 12"
-  ).all(platform, String(contactId)).reverse();
-  const businessContext = String(process.env.AI_BUSINESS_CONTEXT || "").trim();
-  const systemPrompt = [
-    "You are a careful customer-support assistant replying to a customer on " + platform + ".",
-    "Be concise, friendly, and truthful. Never invent prices, stock, delivery dates, opening hours, policies, or business details.",
-    "If information is missing, ask one short clarifying question or say a human teammate will confirm.",
-    "Never request passwords, one-time codes, full payment-card details, or private authentication data.",
-    "Do not claim that an order, refund, booking, or payment has been completed unless the conversation explicitly confirms it.",
-    "If a human is needed, say so clearly.",
-    businessContext ? "Verified business information:\n" + businessContext : "No verified business profile has been supplied. Do not assume what the business sells."
-  ].join("\n\n");
-  const completion = await openai.chat.completions.create({
-    model: process.env.OPENAI_MODEL || "gpt-4o-mini",
-    temperature: 0.3,
-    max_tokens: 250,
+  const history = db.prepare("SELECT direction,body FROM messages WHERE user_id=? AND platform=? AND contact_id=? ORDER BY id DESC LIMIT 12")
+    .all(userId, platform, String(contactId)).reverse();
+  const context = String(process.env.AI_BUSINESS_CONTEXT || "").trim();
+  const response = await openai.chat.completions.create({
+    model: process.env.OPENAI_MODEL || "gpt-4o-mini", temperature: 0.25, max_tokens: 220,
     messages: [
-      { role: "system", content: systemPrompt },
-      ...history.map(item => ({
-        role: item.direction === "inbound" ? "user" : "assistant",
-        content: item.body
-      }))
+      { role: "system", content: "You are a careful customer support assistant. Be concise and truthful. Do not invent prices, stock, policies, delivery times, or business facts. Never ask for passwords, OTPs, or payment-card details. If unsure, say a human teammate will confirm. Verified business information: " + (context || "Not provided; do not assume details.") },
+      ...history.map(row => ({ role: row.direction === "inbound" ? "user" : "assistant", content: row.body }))
     ]
   });
-  return completion.choices?.[0]?.message?.content?.trim() || null;
+  return response.choices?.[0]?.message?.content?.trim() || null;
 }
-async function processAutoReply(platform, contactId, body) {
+async function processAutoReply(userId, platform, contactId, body) {
   if (process.env.AUTO_REPLY_ENABLED !== "true") return;
-  const queueKey = platform + ":" + String(contactId);
-  const previous = conversationQueues.get(queueKey) || Promise.resolve();
+  const key = userId + ":" + platform + ":" + contactId;
+  const previous = queues.get(key) || Promise.resolve();
   const current = previous.catch(() => {}).then(async () => {
-    const rule = findMatchingRule(platform, body);
-    if (rule) {
-      await deliverReply(platform, contactId, rule.reply);
-      return;
-    }
-    if (!openai) return;
-    try {
-      const reply = await generateAIReply(platform, contactId);
-      if (reply) await deliverReply(platform, contactId, reply);
-    } catch (error) {
-      console.error("AI auto-reply failed (" + platform + "):", error.message);
+    const rule = matchingRule(userId, platform, body);
+    if (rule) return sendReply(userId, platform, contactId, rule.reply);
+    if (openai) {
+      const answer = await aiReply(userId, platform, contactId);
+      if (answer) await sendReply(userId, platform, contactId, answer);
     }
   });
-  conversationQueues.set(queueKey, current);
-  try { await current; }
-  finally { if (conversationQueues.get(queueKey) === current) conversationQueues.delete(queueKey); }
+  queues.set(key, current);
+  try { await current; } catch (error) { console.error("Auto reply failed:", error.message); }
+  finally { if (queues.get(key) === current) queues.delete(key); }
 }
-function acceptInbound(platform, contactId, contactName, body, externalId) {
-  const id = externalId ? String(externalId) : null;
-  // Claim the provider event and persist the inbound message atomically. If SQLite
-  // fails, the event claim rolls back so the provider's retry can be processed.
-  return acceptInboundTransaction(platform, contactId, contactName, body, id);
-}
-async function handleInbound(platform, contactId, contactName, body, externalId) {
+async function handleInbound(userId, platform, contactId, contactName, body, externalId) {
   if (!contactId || !String(body || "").trim()) return;
-  try {
-    if (!acceptInbound(platform, contactId, contactName, body, externalId)) return;
-    await processAutoReply(platform, contactId, body);
-  } catch (error) {
-    console.error("Inbound " + platform + " processing failed:", error.message);
-  }
+  if (!claimInbound(userId, platform, contactId, contactName, body, externalId)) return;
+  await processAutoReply(userId, platform, contactId, body);
 }
 
-app.post("/api/login", (req, res) => {
-  if (!process.env.DASHBOARD_PASSWORD || req.body?.password !== process.env.DASHBOARD_PASSWORD) {
-    return res.status(401).json({ error: "Incorrect password." });
+app.set("trust proxy", process.env.TRUST_PROXY === "true" ? 1 : false);
+app.use(helmet({ contentSecurityPolicy: false }));
+app.use(express.json({ limit: "1mb", verify: (req, res, buffer) => { req.rawBody = Buffer.from(buffer); } }));
+app.use(express.urlencoded({ extended: false, limit: "32kb" }));
+app.use(session({
+  name: "smch.sid", secret: process.env.SESSION_SECRET || "development-only-change-me",
+  resave: false, saveUninitialized: false,
+  cookie: { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 1000 * 60 * 60 * 12 }
+}));
+app.use("/api/login", rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false }));
+app.use("/api/register", rateLimit({ windowMs: 60 * 60 * 1000, limit: 8, standardHeaders: true, legacyHeaders: false }));
+app.use("/api", rateLimit({ windowMs: 60 * 1000, limit: 180, standardHeaders: true, legacyHeaders: false }));
+app.use(express.static(path.join(__dirname, "public")));
+
+let owner = db.prepare("SELECT id FROM users ORDER BY id LIMIT 1").get();
+if (!owner && process.env.DASHBOARD_PASSWORD) {
+  const email = String(process.env.OWNER_EMAIL || "owner@localhost").trim().toLowerCase();
+  const result = db.prepare("INSERT INTO users(email,password_hash) VALUES (?,?)").run(email, hashPassword(process.env.DASHBOARD_PASSWORD));
+  owner = { id: Number(result.lastInsertRowid) };
+}
+if (owner) {
+  db.prepare("UPDATE messages SET user_id=? WHERE user_id IS NULL").run(owner.id);
+  db.prepare("UPDATE reply_rules SET user_id=? WHERE user_id IS NULL").run(owner.id);
+}
+
+app.post("/api/register", (req, res) => {
+  const email = String(req.body?.email || "").trim().toLowerCase();
+  const password = String(req.body?.password || "");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return res.status(400).json({ error: "Enter a valid email address." });
+  if (password.length < 12 || password.length > 200) return res.status(400).json({ error: "Use a password between 12 and 200 characters." });
+  try {
+    const result = db.prepare("INSERT INTO users(email,password_hash) VALUES (?,?)").run(email, hashPassword(password));
+    req.session.regenerate(error => {
+      if (error) return res.status(500).json({ error: "Could not create a secure session." });
+      req.session.userId = Number(result.lastInsertRowid);
+      req.session.email = email;
+      req.session.save(saveError => saveError ? res.status(500).json({ error: "Could not save your session." }) : res.status(201).json({ ok: true, email }));
+    });
+  } catch (error) {
+    if (String(error.code || "").includes("SQLITE_CONSTRAINT")) return res.status(409).json({ error: "An account with this email already exists." });
+    return res.status(500).json({ error: "Registration failed." });
   }
+});
+app.post("/api/login", (req, res) => {
+  const email = String(req.body?.email || "").trim().toLowerCase();
+  const user = db.prepare("SELECT * FROM users WHERE email=?").get(email);
+  if (!user || !verifyPassword(String(req.body?.password || ""), user.password_hash)) return res.status(401).json({ error: "Email or password is incorrect." });
   req.session.regenerate(error => {
     if (error) return res.status(500).json({ error: "Could not create a secure session." });
-    req.session.authenticated = true;
-    req.session.save(saveError => {
-      if (saveError) return res.status(500).json({ error: "Could not save your session." });
-      res.json({ ok: true });
-    });
+    req.session.userId = user.id;
+    req.session.email = user.email;
+    req.session.save(saveError => saveError ? res.status(500).json({ error: "Could not save your session." }) : res.json({ ok: true, email: user.email }));
   });
 });
 app.post("/api/logout", (req, res) => req.session.destroy(() => res.json({ ok: true })));
-app.get("/api/session", (req, res) => res.json({ authenticated: Boolean(req.session?.authenticated) }));
+app.get("/api/session", (req, res) => res.json({ authenticated: Boolean(req.session?.userId), email: req.session?.email || null }));
+app.get("/api/health", (req, res) => res.json({ ok: true, autoRepliesEnabled: process.env.AUTO_REPLY_ENABLED === "true", aiConfigured: Boolean(openai) }));
 app.get("/api/messages", requireAuth, (req, res) => {
-  const rows = db.prepare("SELECT * FROM messages ORDER BY id DESC LIMIT 250").all();
+  const rows = db.prepare("SELECT * FROM messages WHERE user_id=? ORDER BY id DESC LIMIT 300").all(req.session.userId);
   res.json(rows.reverse());
 });
-app.get("/api/reply-rules", requireAuth, (req, res) => res.json(listRules.all()));
+app.get("/api/reply-rules", requireAuth, (req, res) => res.json(db.prepare("SELECT * FROM reply_rules WHERE user_id=? ORDER BY id DESC").all(req.session.userId)));
 app.post("/api/reply-rules", requireAuth, (req, res) => {
   const { name, keywords, reply, platform = "all" } = req.body || {};
-  if (typeof name !== "string" || typeof keywords !== "string" || typeof reply !== "string" ||
-      !name.trim() || !keywords.trim() || !reply.trim()) {
-    return res.status(400).json({ error: "Name, keywords and reply are required." });
-  }
-  if (name.length > 100 || keywords.length > 1000 || reply.length > 4000) {
-    return res.status(400).json({ error: "Rule name, keywords or reply is too long." });
-  }
-  if (!["all", "telegram", "whatsapp", "messenger"].includes(platform)) {
-    return res.status(400).json({ error: "Unsupported platform." });
-  }
-  const cleanKeywords = [...new Set(keywords.split(",").map(value => value.trim()).filter(Boolean))].join(", ");
-  if (!cleanKeywords) return res.status(400).json({ error: "Enter at least one keyword." });
-  const result = db.prepare(
-    "INSERT INTO reply_rules (name, keywords, reply, platform) VALUES (?, ?, ?, ?)"
-  ).run(name.trim(), cleanKeywords, reply.trim(), platform);
-  res.status(201).json(db.prepare("SELECT * FROM reply_rules WHERE id=?").get(result.lastInsertRowid));
+  if (![name, keywords, reply].every(value => typeof value === "string" && value.trim())) return res.status(400).json({ error: "Enter a rule name, keywords and reply." });
+  if (name.length > 100 || keywords.length > 1000 || reply.length > 4000) return res.status(400).json({ error: "One of the rule fields is too long." });
+  if (!["all", "telegram", "whatsapp", "messenger"].includes(platform)) return res.status(400).json({ error: "Unsupported channel." });
+  const clean = [...new Set(keywords.split(",").map(value => value.trim()).filter(Boolean))].join(", ");
+  const result = db.prepare("INSERT INTO reply_rules(user_id,name,keywords,reply,platform) VALUES (?,?,?,?,?)").run(req.session.userId, name.trim(), clean, reply.trim(), platform);
+  res.status(201).json(db.prepare("SELECT * FROM reply_rules WHERE id=? AND user_id=?").get(result.lastInsertRowid, req.session.userId));
 });
 app.patch("/api/reply-rules/:id", requireAuth, (req, res) => {
   const id = Number(req.params.id);
-  if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: "Invalid rule ID." });
-  const rule = db.prepare("SELECT * FROM reply_rules WHERE id=?").get(id);
-  if (!rule) return res.status(404).json({ error: "Rule not found." });
-  const patch = req.body || {};
-  if (patch.enabled !== undefined && typeof patch.enabled !== "boolean") {
-    return res.status(400).json({ error: "Enabled must be true or false." });
-  }
-  const enabled = patch.enabled === undefined ? rule.enabled : (patch.enabled ? 1 : 0);
-  db.prepare("UPDATE reply_rules SET enabled=? WHERE id=?").run(enabled, id);
-  res.json(db.prepare("SELECT * FROM reply_rules WHERE id=?").get(id));
+  const rule = db.prepare("SELECT * FROM reply_rules WHERE id=? AND user_id=?").get(id, req.session.userId);
+  if (!rule) return res.status(404).json({ error: "Reply rule not found." });
+  if (typeof req.body?.enabled !== "boolean") return res.status(400).json({ error: "Enabled must be true or false." });
+  db.prepare("UPDATE reply_rules SET enabled=? WHERE id=? AND user_id=?").run(req.body.enabled ? 1 : 0, id, req.session.userId);
+  res.json({ ok: true });
 });
 app.delete("/api/reply-rules/:id", requireAuth, (req, res) => {
-  const id = Number(req.params.id);
-  if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: "Invalid rule ID." });
-  const result = db.prepare("DELETE FROM reply_rules WHERE id=?").run(id);
-  if (!result.changes) return res.status(404).json({ error: "Rule not found." });
+  const result = db.prepare("DELETE FROM reply_rules WHERE id=? AND user_id=?").run(Number(req.params.id), req.session.userId);
+  if (!result.changes) return res.status(404).json({ error: "Reply rule not found." });
   res.json({ ok: true });
 });
 app.post("/api/send", requireAuth, async (req, res) => {
   const { platform, contactId, text } = req.body || {};
-  if (!validPlatform(platform) || !contactId || typeof text !== "string" || !text.trim()) {
-    return res.status(400).json({ error: "Platform, contact ID and message are required." });
-  }
+  if (!["telegram", "whatsapp", "messenger"].includes(platform) || !contactId || typeof text !== "string" || !text.trim()) return res.status(400).json({ error: "Choose a channel and enter a message." });
   if (text.length > 4000) return res.status(400).json({ error: "Message is too long." });
-  try {
-    await deliverReply(platform, contactId, text.trim());
-    res.json({ ok: true });
-  } catch (error) {
-    res.status(502).json({ error: error.message });
-  }
+  try { await sendReply(req.session.userId, platform, String(contactId), text.trim()); res.json({ ok: true }); }
+  catch (error) { res.status(502).json({ error: error.message }); }
 });
 
-// Meta verification: use the same META_VERIFY_TOKEN in the Meta app dashboard.
+app.get("/api/connections", requireAuth, (req, res) => {
+  const rows = db.prepare("SELECT * FROM channel_connections WHERE user_id=? ORDER BY created_at DESC").all(req.session.userId);
+  res.json(rows.map(publicConnection));
+});
+app.post("/api/connections/telegram", requireAuth, async (req, res) => {
+  const token = String(req.body?.token || "").trim();
+  if (!token || token.length > 300) return res.status(400).json({ error: "Enter a valid Telegram bot token." });
+  try {
+    const me = await telegramRequest(token, "getMe", {});
+    if (!me.result?.id) throw new Error("Telegram did not return a bot identity.");
+    const webhookPath = crypto.randomBytes(18).toString("hex");
+    const webhookSecret = crypto.randomBytes(24).toString("hex");
+    const base = String(process.env.APP_BASE_URL || "").replace(/\/+$/, "");
+    if (!base.startsWith("https://")) throw new Error("Set APP_BASE_URL to your public HTTPS website address before connecting Telegram.");
+    await telegramRequest(token, "setWebhook", { url: base + "/webhooks/telegram/" + webhookPath, secret_token: webhookSecret, allowed_updates: ["message"] });
+    const encryptedToken = encrypt(token);
+    db.prepare("INSERT INTO channel_connections(user_id,platform,account_id,display_name,encrypted_token,webhook_path,webhook_secret) VALUES (?,?,?,?,?,?,?)")
+      .run(req.session.userId, "telegram", String(me.result.id), "@" + (me.result.username || me.result.first_name || "Telegram bot"), encryptedToken, webhookPath, webhookSecret);
+    res.status(201).json({ ok: true, connection: { platform: "telegram", displayName: "@" + (me.result.username || me.result.first_name || "Telegram bot") } });
+  } catch (error) { res.status(400).json({ error: error.message }); }
+});
+app.post("/api/connections/meta", requireAuth, async (req, res) => {
+  const platform = String(req.body?.platform || "");
+  const token = String(req.body?.token || "").trim();
+  const phoneNumberId = String(req.body?.phoneNumberId || "").trim();
+  if (!["messenger", "whatsapp"].includes(platform) || !token) return res.status(400).json({ error: "Choose Messenger or WhatsApp and provide its access token." });
+  try {
+    let accountId, displayName, metadata = {};
+    if (platform === "messenger") {
+      const me = await metaRequest("https://graph.facebook.com/" + graphVersion + "/me?fields=id,name", token);
+      if (!me.id) throw new Error("Meta did not return a Page identity. Use a Page access token.");
+      accountId = String(me.id); displayName = me.name || "Facebook Page";
+      metadata.pageId = accountId;
+    } else {
+      if (!phoneNumberId) throw new Error("Enter your WhatsApp Phone Number ID.");
+      const phone = await metaRequest("https://graph.facebook.com/" + graphVersion + "/" + encodeURIComponent(phoneNumberId) + "?fields=id,display_phone_number,verified_name", token);
+      accountId = String(phone.id); displayName = phone.verified_name || phone.display_phone_number || "WhatsApp Business";
+      metadata.phoneNumberId = accountId;
+    }
+    db.prepare("INSERT INTO channel_connections(user_id,platform,account_id,display_name,encrypted_token,metadata_json) VALUES (?,?,?,?,?,?)")
+      .run(req.session.userId, platform, accountId, displayName, encrypt(token), JSON.stringify(metadata));
+    res.status(201).json({ ok: true, connection: { platform, displayName } });
+  } catch (error) {
+    if (String(error.code || "").includes("SQLITE_CONSTRAINT")) return res.status(409).json({ error: "This provider account is already connected to a workspace." });
+    res.status(400).json({ error: error.message });
+  }
+});
+app.delete("/api/connections/:id", requireAuth, async (req, res) => {
+  const row = db.prepare("SELECT * FROM channel_connections WHERE id=? AND user_id=?").get(Number(req.params.id), req.session.userId);
+  if (!row) return res.status(404).json({ error: "Connection not found." });
+  if (row.platform === "telegram") {
+    try { await telegramRequest(decrypt(row.encrypted_token), "deleteWebhook", { drop_pending_updates: false }); } catch (error) { console.warn("Telegram webhook removal failed:", error.message); }
+  }
+  db.prepare("DELETE FROM channel_connections WHERE id=? AND user_id=?").run(row.id, req.session.userId);
+  res.json({ ok: true });
+});
+
 app.get("/webhooks/meta", (req, res) => {
-  const valid = req.query["hub.mode"] === "subscribe" &&
-    safeEqualText(req.query["hub.verify_token"], process.env.META_VERIFY_TOKEN);
-  if (!process.env.META_VERIFY_TOKEN || !valid) return res.sendStatus(403);
+  const verifyToken = process.env.META_VERIFY_TOKEN;
+  if (!verifyToken || req.query["hub.mode"] !== "subscribe" || !safeEqual(req.query["hub.verify_token"], verifyToken)) return res.sendStatus(403);
   res.status(200).send(String(req.query["hub.challenge"] || ""));
 });
 app.post("/webhooks/meta", (req, res) => {
   if (!verifyMetaSignature(req)) return res.sendStatus(401);
   res.sendStatus(200);
   setImmediate(async () => {
-    for (const entry of req.body?.entry || []) {
-      for (const event of entry.messaging || []) {
-        if (event.message?.text && !event.message.is_echo && event.sender?.id) {
-          await handleInbound("messenger", event.sender.id, event.sender.id, event.message.text, event.message.mid);
+    try {
+      for (const entry of req.body?.entry || []) {
+        for (const event of entry.messaging || []) {
+          if (event.message?.text && !event.message.is_echo && event.sender?.id) {
+            const connection = db.prepare("SELECT * FROM channel_connections WHERE platform='messenger' AND account_id=?").get(String(entry.id));
+            if (connection) await handleInbound(connection.user_id, "messenger", event.sender.id, event.sender.id, event.message.text, event.message.mid);
+          }
         }
-      }
-      for (const change of entry.changes || []) {
-        for (const message of change.value?.messages || []) {
-          if (message.type === "text" && message.from) {
-            await handleInbound("whatsapp", message.from, message.from, message.text?.body || "", message.id);
+        for (const change of entry.changes || []) {
+          for (const message of change.value?.messages || []) {
+            const phoneId = String(change.value?.metadata?.phone_number_id || "");
+            const connection = db.prepare("SELECT * FROM channel_connections WHERE platform='whatsapp' AND account_id=?").get(phoneId);
+            if (connection && message.type === "text" && message.from) {
+              await handleInbound(connection.user_id, "whatsapp", message.from, message.from, message.text?.body || "", message.id);
+            }
           }
         }
       }
-    }
+    } catch (error) { console.error("Meta webhook processing failed:", error.message); }
   });
 });
-app.post("/webhooks/telegram", (req, res) => {
-  if (!verifyTelegramSecret(req)) return res.sendStatus(401);
+app.post("/webhooks/telegram/:key", async (req, res) => {
+  const connection = db.prepare("SELECT * FROM channel_connections WHERE platform='telegram' AND webhook_path=?").get(req.params.key);
+  if (!connection || !safeEqual(req.get("x-telegram-bot-api-secret-token"), connection.webhook_secret)) return res.sendStatus(401);
   res.sendStatus(200);
   setImmediate(async () => {
     const message = req.body?.message || req.body?.edited_message;
     if (message?.text && message.chat?.id) {
-      const id = String(message.chat.id);
-      const displayName = [message.from?.first_name, message.from?.last_name].filter(Boolean).join(" ") || id;
-      await handleInbound("telegram", id, displayName, message.text, String(message.message_id));
+      const name = [message.from?.first_name, message.from?.last_name].filter(Boolean).join(" ") || String(message.chat.id);
+      try { await handleInbound(connection.user_id, "telegram", String(message.chat.id), name, message.text, String(message.message_id)); }
+      catch (error) { console.error("Telegram webhook processing failed:", error.message); }
     }
   });
 });
-app.get("/api/health", (req, res) => res.json({
-  ok: true,
-  service: "social-media-chat-hub",
-  autoRepliesEnabled: process.env.AUTO_REPLY_ENABLED === "true",
-  aiConfigured: Boolean(openai)
-}));
 app.use((error, req, res, next) => {
   console.error("Request error:", error.message);
   if (res.headersSent) return next(error);
-  res.status(error.status || 400).json({ error: "Invalid request." });
+  res.status(error.status || 400).json({ error: "The request could not be processed." });
 });
 app.get("*", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
 
 if (process.env.NODE_ENV === "production") {
-  const missing = ["SESSION_SECRET", "DASHBOARD_PASSWORD"].filter(key => !process.env[key] || process.env[key].length < 16);
-  if (missing.length) throw new Error("Production startup blocked: set strong " + missing.join(" and ") + " values (at least 16 characters).");
+  const missing = ["SESSION_SECRET"].filter(key => !process.env[key] || process.env[key].length < 32);
+  if (missing.length) throw new Error("Production startup blocked: configure a SESSION_SECRET of at least 32 characters.");
+  if (!getEncryptionKey()) throw new Error("Production startup blocked: configure TOKEN_ENCRYPTION_KEY with exactly 32 random bytes.");
 }
-
-app.listen(port, () => {
-  console.log("Social Media Chat Hub running on port " + port);
-  if (process.env.NODE_ENV === "production" && !process.env.META_APP_SECRET) {
-    console.warn("Set META_APP_SECRET before enabling production Meta webhooks.");
-  }
-});
+app.listen(port, () => console.log("Social Media Chat Hub listening on port " + port));
