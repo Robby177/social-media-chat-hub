@@ -386,7 +386,7 @@ app.post("/api/connections/meta", requireAuth, async (req, res) => {
       accountId = String(phone.id); displayName = phone.verified_name || phone.display_phone_number || "WhatsApp Business";
       metadata.phoneNumberId = accountId;
       metadata.wabaId = phone.whatsapp_business_account?.id || suppliedWabaId;
-      if (!metadata.wabaId || !/^\\d{5,30}$/.test(metadata.wabaId)) throw new Error("Enter your WhatsApp Business Account ID (WABA ID).");
+      if (!metadata.wabaId || !/^\d{5,30}$/.test(metadata.wabaId)) throw new Error("Enter your WhatsApp Business Account ID (WABA ID).");
       const waba = await metaRequest("https://graph.facebook.com/" + graphVersion + "/" + encodeURIComponent(metadata.wabaId) + "?fields=id", token);
       if (String(waba.id) !== String(metadata.wabaId)) throw new Error("The WhatsApp Business Account ID does not match this access token.");
       await metaRequest("https://graph.facebook.com/" + graphVersion + "/" + encodeURIComponent(metadata.wabaId) + "/subscribed_apps", token, { method: "POST" });
