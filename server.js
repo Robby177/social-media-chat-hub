@@ -287,6 +287,39 @@ if (owner) {
   db.prepare("UPDATE reply_rules SET user_id=? WHERE user_id IS NULL").run(owner.id);
 }
 
+async function sendSignupNotification(newUserEmail, userId) {
+  const apiKey = String(process.env.RESEND_API_KEY || "").trim();
+  const recipient = String(process.env.ADMIN_EMAIL || "").trim();
+  const sender = String(process.env.NOTIFICATION_FROM_EMAIL || "").trim();
+  if (!apiKey || !recipient || !sender) {
+    console.warn("Signup notification not sent: configure RESEND_API_KEY, ADMIN_EMAIL and NOTIFICATION_FROM_EMAIL.");
+    return false;
+  }
+  try {
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { authorization: "Bearer " + apiKey, "content-type": "application/json" },
+      body: JSON.stringify({
+        from: sender,
+        to: [recipient],
+        subject: "New Social Hub account registration",
+        html: "<div style='font-family:Arial,sans-serif;max-width:560px;margin:auto;padding:24px'><h2>New user signed up</h2><p>A new account has been created on Social Hub.</p><p><strong>Email:</strong> " + newUserEmail.replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch])) + "</p><p><strong>User ID:</strong> " + Number(userId) + "</p><p><strong>Time:</strong> " + new Date().toISOString() + "</p><p>Review this account in your administrator portal.</p></div>",
+        text: "New Social Hub account registration\nEmail: " + newUserEmail + "\nUser ID: " + Number(userId) + "\nTime: " + new Date().toISOString()
+      }),
+      signal: AbortSignal.timeout(10000)
+    });
+    if (!response.ok) {
+      const detail = await response.text().catch(() => "");
+      console.error("Signup notification delivery failed:", response.status, detail.slice(0, 300));
+      return false;
+    }
+    return true;
+  } catch (error) {
+    console.error("Signup notification delivery failed:", error.message);
+    return false;
+  }
+}
+
 app.post("/api/register", (req, res) => {
   const email = String(req.body?.email || "").trim().toLowerCase();
   const password = String(req.body?.password || "");
@@ -302,7 +335,7 @@ app.post("/api/register", (req, res) => {
       if (error) return res.status(500).json({ error: "Could not create a secure session." });
       req.session.userId = Number(result.lastInsertRowid);
       req.session.email = email;
-      req.session.save(saveError => saveError ? res.status(500).json({ error: "Could not save your session." }) : res.status(201).json({ ok: true, email }));
+      req.session.save(saveError => { if (saveError) return res.status(500).json({ error: "Could not save your session." }); res.status(201).json({ ok: true, email }); void sendSignupNotification(email, Number(result.lastInsertRowid)); });
     });
   } catch (error) {
     if (String(error.code || "").includes("SQLITE_CONSTRAINT")) return res.status(409).json({ error: "An account with this email already exists." });
