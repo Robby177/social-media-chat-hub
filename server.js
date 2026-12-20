@@ -161,7 +161,7 @@ function requireAuth(req, res, next) {
 }
 function saveMessage(platform, contactId, contactName, direction, body, externalId = null, userId = ownerUser?.id || null) {
   return insertMessage.run(
-    platform, String(contactId), String(contactName || contactId), direction, String(body), externalId ? String(externalId) : null
+    platform, String(contactId), String(contactName || contactId), direction, String(body), externalId ? String(externalId) : null, userId
   );
 }
 function normalizeText(value) {
