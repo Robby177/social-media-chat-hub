@@ -257,8 +257,8 @@ function findMatchingRule(platform, body, userId = ownerUser?.id) {
 async function generateAIReply(platform, contactId, userId = ownerUser?.id) {
   if (!openai) return null;
   const history = db.prepare(
-    "SELECT direction, body FROM messages WHERE platform=? AND contact_id=? ORDER BY id DESC LIMIT 12"
-  ).all(platform, String(contactId)).reverse();
+    "SELECT direction, body FROM messages WHERE user_id=? AND platform=? AND contact_id=? ORDER BY id DESC LIMIT 12"
+  ).all(userId, platform, String(contactId)).reverse();
   const businessContext = String(process.env.AI_BUSINESS_CONTEXT || "").trim();
   const systemPrompt = [
     "You are a careful customer-support assistant replying to a customer on " + platform + ".",
