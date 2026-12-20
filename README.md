@@ -59,7 +59,7 @@ Open `http://localhost:3000`.
 
 1. Create a Meta app and configure the WhatsApp Business Platform product.
 2. Obtain an access token with the required WhatsApp permissions and your Phone Number ID.
-3. In Social Hub, open **Channels**, enter the Phone Number ID and access token, and connect.
+3. In Social Hub, open **Channels**, enter the Phone Number ID, WhatsApp Business Account ID (WABA ID) and access token, and connect.
 4. In the Meta developer dashboard, configure the webhook callback as `https://YOUR_DOMAIN/webhooks/meta`, set the same `META_VERIFY_TOKEN` value, and subscribe to the WhatsApp messages webhook field.
 5. Set `META_APP_SECRET` so incoming webhook payloads can be checked using Meta's SHA-256 signature.
 
