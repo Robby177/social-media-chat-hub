@@ -16,7 +16,7 @@ db.pragma("busy_timeout = 5000");
 db.pragma("foreign_keys = ON");
 
 db.exec(String.raw`
-  CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE COLLATE NOCASE, password_hash TEXT NOT NULL, auto_reply_enabled INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')));
+  CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE COLLATE NOCASE, password_hash TEXT NOT NULL, auto_reply_enabled INTEGER NOT NULL DEFAULT 0, ai_business_context TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now')));
   CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, platform TEXT NOT NULL, contact_id TEXT NOT NULL, contact_name TEXT, direction TEXT NOT NULL CHECK(direction IN ('inbound','outbound')), body TEXT NOT NULL, external_id TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')));
   CREATE TABLE IF NOT EXISTS reply_rules (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, keywords TEXT NOT NULL, reply TEXT NOT NULL, platform TEXT NOT NULL DEFAULT 'all', enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now')));
   CREATE TABLE IF NOT EXISTS processed_events (platform TEXT NOT NULL, external_id TEXT NOT NULL, processed_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY(platform, external_id));
@@ -59,6 +59,7 @@ function addColumnIfMissing(table, column, definition) {
   if (!columns.some(row => row.name === column)) db.exec("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
 }
 addColumnIfMissing("users", "auto_reply_enabled", "INTEGER NOT NULL DEFAULT 0");
+addColumnIfMissing("users", "ai_business_context", "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing("messages", "user_id", "INTEGER REFERENCES users(id)");
 addColumnIfMissing("reply_rules", "user_id", "INTEGER REFERENCES users(id)");
 addColumnIfMissing("processed_events", "user_id", "INTEGER");
@@ -210,7 +211,7 @@ async function aiReply(userId, platform, contactId) {
   if (!openai) return null;
   const history = db.prepare("SELECT direction,body FROM messages WHERE user_id=? AND platform=? AND contact_id=? ORDER BY id DESC LIMIT 12")
     .all(userId, platform, String(contactId)).reverse();
-  const context = String(process.env.AI_BUSINESS_CONTEXT || "").trim();
+  const context = String(db.prepare("SELECT ai_business_context FROM users WHERE id=?").get(userId)?.ai_business_context || "").trim();
   const response = await openai.chat.completions.create({
     model: process.env.OPENAI_MODEL || "gpt-4o-mini", temperature: 0.25, max_tokens: 220,
     messages: [
@@ -317,6 +318,17 @@ app.patch("/api/settings/automation", requireAuth, (req, res) => {
   if (typeof req.body?.enabled !== "boolean") return res.status(400).json({ error: "Enabled must be true or false." });
   db.prepare("UPDATE users SET auto_reply_enabled=? WHERE id=?").run(req.body.enabled ? 1 : 0, req.session.userId);
   res.json({ enabled: req.body.enabled, masterEnabled: process.env.AUTO_REPLY_ENABLED === "true" });
+});
+app.get("/api/settings/ai", requireAuth, (req, res) => {
+  const row = db.prepare("SELECT ai_business_context FROM users WHERE id=?").get(req.session.userId);
+  res.json({ businessContext: row?.ai_business_context || "" });
+});
+app.patch("/api/settings/ai", requireAuth, (req, res) => {
+  const context = req.body?.businessContext;
+  if (typeof context !== "string") return res.status(400).json({ error: "Business context must be text." });
+  if (context.length > 6000) return res.status(400).json({ error: "Business context must be 6,000 characters or fewer." });
+  db.prepare("UPDATE users SET ai_business_context=? WHERE id=?").run(context.trim(), req.session.userId);
+  res.json({ ok: true });
 });
 app.get("/api/messages", requireAuth, (req, res) => {
   const rows = db.prepare("SELECT * FROM messages WHERE user_id=? ORDER BY id DESC LIMIT 300").all(req.session.userId);
