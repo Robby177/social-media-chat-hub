@@ -7,7 +7,7 @@ let authMode = "login";
 let busy = false;
 let toastTimer;
 const keyOf = message => message.platform + ":" + message.contact_id;
-const platformNames = { telegram: "Telegram", whatsapp: "WhatsApp Business", messenger: "Messenger" };
+const platformNames = { telegram: "Telegram", whatsapp: "WhatsApp Business", messenger: "Messenger", instagram: "Instagram" };
 async function api(url, options = {}) {
   const response = await fetch(url, {
     ...options,
@@ -337,6 +337,22 @@ $("whatsapp-connect-form").addEventListener("submit", async event => {
     await connectMeta("whatsapp", $("whatsapp-token").value.trim(), $("whatsapp-phone-id").value.trim());
     $("whatsapp-token").value = "";
     $("whatsapp-phone-id").value = "";
+  } catch (error) { toast(error.message, true); }
+  finally { button.disabled = false; }
+});
+$("instagram-connect-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector("button");
+  button.disabled = true;
+  try {
+    await api("/api/connections/instagram", { method: "POST", body: JSON.stringify({
+      instagramUserId: $("instagram-user-id").value.trim(),
+      token: $("instagram-token").value.trim()
+    }) });
+    $("instagram-user-id").value = "";
+    $("instagram-token").value = "";
+    toast("Instagram professional account connected.");
+    await loadConnections();
   } catch (error) { toast(error.message, true); }
   finally { button.disabled = false; }
 });
