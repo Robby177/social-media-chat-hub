@@ -49,6 +49,14 @@ const findRules = db.prepare(
   "SELECT * FROM reply_rules WHERE enabled=1 AND (platform='all' OR platform=?) ORDER BY id ASC"
 );
 const claimEvent = db.prepare("INSERT OR IGNORE INTO processed_events (platform, external_id) VALUES (?, ?)");
+const acceptInboundTransaction = db.transaction((platform, contactId, contactName, body, id) => {
+  if (id) {
+    const claimed = claimEvent.run(platform, id);
+    if (claimed.changes === 0) return false;
+  }
+  saveMessage(platform, contactId, contactName, "inbound", body, id);
+  return true;
+});
 const openai = process.env.OPENAI_API_KEY
   ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 20000, maxRetries: 1 })
   : null;
@@ -229,12 +237,9 @@ async function processAutoReply(platform, contactId, body) {
 }
 function acceptInbound(platform, contactId, contactName, body, externalId) {
   const id = externalId ? String(externalId) : null;
-  if (id) {
-    const claimed = claimEvent.run(platform, id);
-    if (claimed.changes === 0) return false;
-  }
-  saveMessage(platform, contactId, contactName, "inbound", body, id);
-  return true;
+  // Claim the provider event and persist the inbound message atomically. If SQLite
+  // fails, the event claim rolls back so the provider's retry can be processed.
+  return acceptInboundTransaction(platform, contactId, contactName, body, id);
 }
 async function handleInbound(platform, contactId, contactName, body, externalId) {
   if (!contactId || !String(body || "").trim()) return;
@@ -247,7 +252,7 @@ async function handleInbound(platform, contactId, contactName, body, externalId)
 }
 
 app.post("/api/login", (req, res) => {
-  if (!process.env.DASHBOARD_PASSWORD || req.body.password !== process.env.DASHBOARD_PASSWORD) {
+  if (!process.env.DASHBOARD_PASSWORD || req.body?.password !== process.env.DASHBOARD_PASSWORD) {
     return res.status(401).json({ error: "Incorrect password." });
   }
   req.session.regenerate(error => {
@@ -290,10 +295,11 @@ app.patch("/api/reply-rules/:id", requireAuth, (req, res) => {
   if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: "Invalid rule ID." });
   const rule = db.prepare("SELECT * FROM reply_rules WHERE id=?").get(id);
   if (!rule) return res.status(404).json({ error: "Rule not found." });
-  if (req.body.enabled !== undefined && typeof req.body.enabled !== "boolean") {
+  const patch = req.body || {};
+  if (patch.enabled !== undefined && typeof patch.enabled !== "boolean") {
     return res.status(400).json({ error: "Enabled must be true or false." });
   }
-  const enabled = req.body.enabled === undefined ? rule.enabled : (req.body.enabled ? 1 : 0);
+  const enabled = patch.enabled === undefined ? rule.enabled : (patch.enabled ? 1 : 0);
   db.prepare("UPDATE reply_rules SET enabled=? WHERE id=?").run(enabled, id);
   res.json(db.prepare("SELECT * FROM reply_rules WHERE id=?").get(id));
 });
@@ -369,6 +375,11 @@ app.use((error, req, res, next) => {
   res.status(error.status || 400).json({ error: "Invalid request." });
 });
 app.get("*", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
+
+if (process.env.NODE_ENV === "production") {
+  const missing = ["SESSION_SECRET", "DASHBOARD_PASSWORD"].filter(key => !process.env[key] || process.env[key].length < 16);
+  if (missing.length) throw new Error("Production startup blocked: set strong " + missing.join(" and ") + " values (at least 16 characters).");
+}
 
 app.listen(port, () => {
   console.log("Social Media Chat Hub running on port " + port);
