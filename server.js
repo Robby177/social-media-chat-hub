@@ -376,7 +376,7 @@ app.post("/api/reply-rules", requireAuth, (req, res) => {
   const result = db.prepare(
     "INSERT INTO reply_rules (name, keywords, reply, platform) VALUES (?, ?, ?, ?)"
   ).run(name.trim(), cleanKeywords, reply.trim(), platform);
-  res.status(201).json(db.prepare("SELECT * FROM reply_rules WHERE id=?").get(result.lastInsertRowid));
+  res.status(201).json(db.prepare("SELECT * FROM reply_rules WHERE id=? AND user_id=?").get(result.lastInsertRowid, req.session.userId));
 });
 app.patch("/api/reply-rules/:id", requireAuth, (req, res) => {
   const id = Number(req.params.id);
