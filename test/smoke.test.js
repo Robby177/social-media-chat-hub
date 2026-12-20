@@ -132,6 +132,12 @@ test("application smoke tests", { concurrency: false }, async t => {
     }, userACookie);
     assert.equal(invalidRule.status, 400);
 
+    const emptyKeywords = await request("/api/reply-rules", {
+      method: "POST",
+      body: JSON.stringify({ name: "Empty", keywords: " ,  , ", reply: "Reply", platform: "all" })
+    }, userACookie);
+    assert.equal(emptyKeywords.status, 400);
+
     const invalidSetting = await request("/api/settings/automation", {
       method: "PATCH", body: JSON.stringify({ enabled: "yes" })
     }, userACookie);
@@ -153,6 +159,27 @@ test("application smoke tests", { concurrency: false }, async t => {
     assert.equal(logout.status, 200);
     const session = await request("/api/session", {}, userACookie);
     assert.equal((await session.json()).authenticated, false);
+
+    const badLogin = await request("/api/login", {
+      method: "POST",
+      body: JSON.stringify({ email: "owner@example.test", password: "wrong-password" })
+    });
+    assert.equal(badLogin.status, 401);
+
+    const oversizedLogin = await request("/api/login", {
+      method: "POST",
+      body: JSON.stringify({ email: "owner@example.test", password: "x".repeat(201) })
+    });
+    assert.equal(oversizedLogin.status, 401);
+
+    const login = await request("/api/login", {
+      method: "POST",
+      body: JSON.stringify({ email: "OWNER@example.test", password: "correct-horse-battery-1" })
+    });
+    assert.equal(login.status, 200);
+    assert.equal((await login.json()).email, "owner@example.test");
+    const loggedInCookie = sessionCookie(login);
+    assert.equal((await (await request("/api/session", {}, loggedInCookie)).json()).authenticated, true);
   });
 
   t.after(async () => {
