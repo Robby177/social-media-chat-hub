@@ -112,19 +112,19 @@ if (ownerUser) {
 
 
 const insertMessage = db.prepare(
-  "INSERT INTO messages (platform, contact_id, contact_name, direction, body, external_id) VALUES (?, ?, ?, ?, ?, ?)"
+  "INSERT INTO messages (platform, contact_id, contact_name, direction, body, external_id, user_id) VALUES (?, ?, ?, ?, ?, ?, ?)"
 );
 const listRules = db.prepare("SELECT * FROM reply_rules ORDER BY id DESC");
 const findRules = db.prepare(
   "SELECT * FROM reply_rules WHERE enabled=1 AND (platform='all' OR platform=?) ORDER BY id ASC"
 );
 const claimEvent = db.prepare("INSERT OR IGNORE INTO processed_events (platform, external_id) VALUES (?, ?)");
-const acceptInboundTransaction = db.transaction((platform, contactId, contactName, body, id) => {
+const acceptInboundTransaction = db.transaction((platform, contactId, contactName, body, id, userId) => {
   if (id) {
-    const claimed = claimEvent.run(platform, id);
+    const claimed = claimEvent.run(platform, String(userId) + ":" + platform, id);
     if (claimed.changes === 0) return false;
   }
-  saveMessage(platform, contactId, contactName, "inbound", body, id);
+  saveMessage(platform, contactId, contactName, "inbound", body, id, userId);
   return true;
 });
 const openai = process.env.OPENAI_API_KEY
@@ -159,7 +159,7 @@ function requireAuth(req, res, next) {
   if (req.session?.userId) return next();
   return res.status(401).json({ error: "Please sign in." });
 }
-function saveMessage(platform, contactId, contactName, direction, body, externalId = null) {
+function saveMessage(platform, contactId, contactName, direction, body, externalId = null, userId = ownerUser?.id || null) {
   return insertMessage.run(
     platform, String(contactId), String(contactName || contactId), direction, String(body), externalId ? String(externalId) : null
   );
@@ -234,7 +234,7 @@ async function sendMeta(recipientId, text, product = "messenger") {
   const data = await parseProviderResponse(response, product === "whatsapp" ? "WhatsApp" : "Messenger");
   return data.message_id || data.messages?.[0]?.id || null;
 }
-async function deliverReply(platform, contactId, reply) {
+async function deliverReply(platform, contactId, reply, userId = ownerUser?.id) {
   if (!validPlatform(platform)) throw new Error("Unsupported reply platform: " + platform);
   const text = String(reply || "").trim();
   if (!text) throw new Error("Reply text is empty.");
@@ -242,19 +242,19 @@ async function deliverReply(platform, contactId, reply) {
   if (platform === "telegram") externalId = await sendTelegram(contactId, text);
   else if (platform === "whatsapp") externalId = await sendMeta(contactId, text, "whatsapp");
   else externalId = await sendMeta(contactId, text, "messenger");
-  saveMessage(platform, contactId, contactId, "outbound", text, externalId);
+  saveMessage(platform, contactId, contactId, "outbound", text, externalId, userId);
 }
-function findMatchingRule(platform, body) {
+function findMatchingRule(platform, body, userId = ownerUser?.id) {
   const normalized = normalizeText(body);
   if (!normalized) return null;
-  return findRules.all(platform).find(rule =>
+  return db.prepare("SELECT * FROM reply_rules WHERE user_id=? AND enabled=1 AND (platform='all' OR platform=?) ORDER BY id ASC").all(userId, platform).find(rule =>
     String(rule.keywords || "").split(",")
       .map(normalizeText)
       .filter(Boolean)
       .some(keyword => normalized.includes(keyword))
   ) || null;
 }
-async function generateAIReply(platform, contactId) {
+async function generateAIReply(platform, contactId, userId = ownerUser?.id) {
   if (!openai) return null;
   const history = db.prepare(
     "SELECT direction, body FROM messages WHERE platform=? AND contact_id=? ORDER BY id DESC LIMIT 12"
@@ -283,20 +283,20 @@ async function generateAIReply(platform, contactId) {
   });
   return completion.choices?.[0]?.message?.content?.trim() || null;
 }
-async function processAutoReply(platform, contactId, body) {
+async function processAutoReply(platform, contactId, body, userId = ownerUser?.id) {
   if (process.env.AUTO_REPLY_ENABLED !== "true") return;
   const queueKey = platform + ":" + String(contactId);
   const previous = conversationQueues.get(queueKey) || Promise.resolve();
   const current = previous.catch(() => {}).then(async () => {
-    const rule = findMatchingRule(platform, body);
+    const rule = findMatchingRule(platform, body, userId);
     if (rule) {
-      await deliverReply(platform, contactId, rule.reply);
+      await deliverReply(platform, contactId, rule.reply, userId);
       return;
     }
     if (!openai) return;
     try {
-      const reply = await generateAIReply(platform, contactId);
-      if (reply) await deliverReply(platform, contactId, reply);
+      const reply = await generateAIReply(platform, contactId, userId);
+      if (reply) await deliverReply(platform, contactId, reply, userId);
     } catch (error) {
       console.error("AI auto-reply failed (" + platform + "):", error.message);
     }
@@ -305,13 +305,13 @@ async function processAutoReply(platform, contactId, body) {
   try { await current; }
   finally { if (conversationQueues.get(queueKey) === current) conversationQueues.delete(queueKey); }
 }
-function acceptInbound(platform, contactId, contactName, body, externalId) {
+function acceptInbound(platform, contactId, contactName, body, externalId, userId = ownerUser?.id) {
   const id = externalId ? String(externalId) : null;
   // Claim the provider event and persist the inbound message atomically. If SQLite
   // fails, the event claim rolls back so the provider's retry can be processed.
-  return acceptInboundTransaction(platform, contactId, contactName, body, id);
+  return acceptInboundTransaction(platform, contactId, contactName, body, id, userId);
 }
-async function handleInbound(platform, contactId, contactName, body, externalId) {
+async function handleInbound(platform, contactId, contactName, body, externalId, userId = ownerUser?.id) {
   if (!contactId || !String(body || "").trim()) return;
   try {
     if (!acceptInbound(platform, contactId, contactName, body, externalId)) return;
@@ -405,7 +405,7 @@ app.post("/api/send", requireAuth, async (req, res) => {
   }
   if (text.length > 4000) return res.status(400).json({ error: "Message is too long." });
   try {
-    await deliverReply(platform, contactId, text.trim());
+    await deliverReply(platform, contactId, text.trim(), req.session.userId);
     res.json({ ok: true });
   } catch (error) {
     res.status(502).json({ error: error.message });
