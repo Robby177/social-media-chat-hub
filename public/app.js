@@ -60,11 +60,26 @@ function showApp(email) {
   $("profile-avatar").textContent = (email || "U").slice(0, 1).toUpperCase();
   loadAll();
 }
+function finishBoot() {
+  const loader = $("boot-loader");
+  if (!loader || loader.classList.contains("is-leaving")) return;
+  loader.classList.add("is-leaving");
+  window.setTimeout(() => loader.remove(), 650);
+}
 async function checkSession() {
+  const status = $("boot-status");
   try {
+    if (status) status.textContent = "Checking your secure session";
     const session = await api("/api/session");
-    if (session.authenticated) showApp(session.email);
-  } catch {}
+    if (session.authenticated) {
+      if (status) status.textContent = "Opening your workspace";
+      showApp(session.email);
+    } else if (status) status.textContent = "Your workspace is ready";
+  } catch {
+    if (status) status.textContent = "Your workspace is ready";
+  } finally {
+    window.setTimeout(finishBoot, 260);
+  }
 }
 $("logout").addEventListener("click", async () => {
   try { await api("/api/logout", { method: "POST" }); location.reload(); }
