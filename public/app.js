@@ -324,8 +324,8 @@ $("telegram-connect-form").addEventListener("submit", async event => {
   } catch (error) { toast(error.message, true); }
   finally { button.disabled = false; }
 });
-async function connectMeta(platform, token, phoneNumberId) {
-  await api("/api/connections/meta", { method: "POST", body: JSON.stringify({ platform, token, phoneNumberId }) });
+async function connectMeta(platform, token, phoneNumberId, wabaId) {
+  await api("/api/connections/meta", { method: "POST", body: JSON.stringify({ platform, token, phoneNumberId, wabaId }) });
   toast((platformNames[platform] || platform) + " connected.");
   await loadConnections();
 }
@@ -334,9 +334,10 @@ $("whatsapp-connect-form").addEventListener("submit", async event => {
   const button = event.currentTarget.querySelector("button");
   button.disabled = true;
   try {
-    await connectMeta("whatsapp", $("whatsapp-token").value.trim(), $("whatsapp-phone-id").value.trim());
+    await connectMeta("whatsapp", $("whatsapp-token").value.trim(), $("whatsapp-phone-id").value.trim(), $("whatsapp-waba-id").value.trim());
     $("whatsapp-token").value = "";
     $("whatsapp-phone-id").value = "";
+    $("whatsapp-waba-id").value = "";
   } catch (error) { toast(error.message, true); }
   finally { button.disabled = false; }
 });
