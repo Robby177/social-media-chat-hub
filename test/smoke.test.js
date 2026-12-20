@@ -99,6 +99,11 @@ test("application smoke tests", { concurrency: false }, async t => {
     const listed = await request("/api/reply-rules", {}, userACookie);
     assert.equal(listed.status, 200);
     assert.equal((await listed.json()).length, 1);
+
+    const aiSaved = await request("/api/settings/ai", {
+      method: "PATCH", body: JSON.stringify({ businessContext: "Owner business sells coffee in Nairobi." })
+    }, userACookie);
+    assert.equal(aiSaved.status, 200);
   });
 
   await t.test("isolates two registered workspaces", async () => {
@@ -108,6 +113,17 @@ test("application smoke tests", { concurrency: false }, async t => {
     });
     assert.equal(response.status, 201);
     userBCookie = sessionCookie(response);
+
+    const aiBefore = await request("/api/settings/ai", {}, userBCookie);
+    assert.equal((await aiBefore.json()).businessContext, "");
+    const aiBSave = await request("/api/settings/ai", {
+      method: "PATCH", body: JSON.stringify({ businessContext: "Second workspace sells books." })
+    }, userBCookie);
+    assert.equal(aiBSave.status, 200);
+    const aiBAfter = await request("/api/settings/ai", {}, userBCookie);
+    assert.equal((await aiBAfter.json()).businessContext, "Second workspace sells books.");
+    const aiAAfter = await request("/api/settings/ai", {}, userACookie);
+    assert.equal((await aiAAfter.json()).businessContext, "Owner business sells coffee in Nairobi.");
 
     const rules = await request("/api/reply-rules", {}, userBCookie);
     assert.deepEqual(await rules.json(), []);
@@ -147,6 +163,11 @@ test("application smoke tests", { concurrency: false }, async t => {
     const health = await request("/api/health", {}, userACookie);
     assert.equal(health.status, 200);
     assert.equal((await health.json()).masterEnabled, false);
+
+    const oversizedContext = await request("/api/settings/ai", {
+      method: "PATCH", body: JSON.stringify({ businessContext: "x".repeat(6001) })
+    }, userACookie);
+    assert.equal(oversizedContext.status, 400);
   });
 
   await t.test("rejects duplicate accounts and logs out cleanly", async () => {
