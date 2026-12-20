@@ -53,3 +53,25 @@
 @keyframes boot-progress{0%{transform:translateX(-110%)}100%{transform:translateX(260%)}}
 @media(max-width:560px){.boot-orbit{margin:43px 0 27px}.boot-footer{align-items:center;flex-direction:column;margin-top:36px;font-size:7px}}
 @media(prefers-reduced-motion:reduce){.boot-loader,.boot-orbit *,.boot-progress span{animation:none!important;transition:none!important}}
+
+
+/* Refined premium loading experience */
+.boot-loader::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.22;background-image:linear-gradient(#aab7e90b 1px,transparent 1px),linear-gradient(90deg,#aab7e90b 1px,transparent 1px);background-size:46px 46px;mask-image:linear-gradient(to bottom,transparent,#000 18%,#000 78%,transparent)}
+.boot-loader::after{content:"";position:absolute;width:min(760px,88vw);height:min(760px,88vw);border:1px solid #b8c4ff0c;border-radius:50%;box-shadow:0 0 0 58px #b8c4ff08,0 0 0 116px #b8c4ff05,0 0 0 174px #b8c4ff03;pointer-events:none}
+.boot-content{padding:32px 36px 25px;border:1px solid #ffffff12;border-radius:28px;background:linear-gradient(145deg,#ffffff09,#ffffff03);box-shadow:0 28px 100px #050a1b55,inset 0 1px #ffffff12;backdrop-filter:blur(14px)}
+.boot-brand{letter-spacing:-.7px}
+.boot-mark{position:relative;isolation:isolate}
+.boot-mark::after{content:"";position:absolute;inset:-5px;border:1px solid #a89cff35;border-radius:16px;z-index:-1}
+.boot-orbit{margin-top:38px;margin-bottom:27px}
+.orbit-ring{border-style:dashed;border-color:#a79cff42}
+.orbit-ring-two{border-style:solid;border-color:#8ba8ff35}
+.orbit-core{border-radius:20px;background:linear-gradient(145deg,#8c80ff 0%,#6258e8 48%,#343b91 100%)}
+.boot-copy h1{font-size:clamp(30px,5vw,44px);letter-spacing:-2.1px}
+.boot-copy p{min-height:18px}
+.boot-progress{height:4px;width:min(300px,76%);margin-top:25px;background:#ffffff19}
+.boot-progress span{width:34%;animation-duration:1.35s}
+.boot-footer{margin-top:32px;padding-top:17px;border-top:1px solid #ffffff12;color:#8996b5}
+.boot-footer span:last-child{color:#a6b0ca}
+.boot-glow{opacity:.2;filter:blur(105px)}
+@media(max-width:560px){.boot-content{padding:28px 18px 20px;border-radius:22px}.boot-orbit{margin-top:34px;margin-bottom:24px}.boot-footer{margin-top:26px;padding-top:14px;letter-spacing:.7px}.boot-copy h1{letter-spacing:-1.4px}}
+@media(prefers-reduced-motion:reduce){.boot-loader::before,.boot-loader::after{display:none}.boot-progress span{width:100%;transform:none;background:#8c80ff}}
