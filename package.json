@@ -4,7 +4,7 @@
   "private": true,
   "description": "Unified inbox starter for WhatsApp, Facebook Messenger and Telegram",
   "main": "server.js",
-  "scripts": { "start": "node server.js", "dev": "node --watch server.js" },
+  "scripts": { "start": "node server.js", "dev": "node --watch server.js", "check": "node --check server.js && node --check public/app.js" },
   "engines": { "node": ">=20" },
   "dependencies": {
     "better-sqlite3": "^11.8.1",
