@@ -365,7 +365,7 @@ app.get("/api/session", (req, res) => {
   res.json({ authenticated: true, email: account.email });
 });
 app.get("/health", (req, res) => res.status(200).json({ ok: true, service: "social-media-chat-hub" }));
-app.get("/admin", (req, res) => {
+app.get("/admin-portal", (req, res) => {
   if (!req.session?.userId) return res.redirect("/");
   const adminEmail = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase();
   const account = db.prepare("SELECT email,status FROM users WHERE id=?").get(req.session.userId);
@@ -378,6 +378,7 @@ app.get("/admin", (req, res) => {
   }
   return res.sendFile(path.join(__dirname, "admin.html"));
 });
+app.get("/admin", (req, res) => res.redirect(301, "/admin-portal"));
 app.get("/api/admin/overview", requireAdmin, (req, res) => {
   const users = db.prepare("SELECT id,email,created_at,auto_reply_enabled,status,suspension_reason,suspended_at FROM users ORDER BY id DESC LIMIT 200").all();
   const channels = db.prepare("SELECT c.id,c.user_id,u.email,c.platform,c.display_name,c.status,c.created_at FROM channel_connections c JOIN users u ON u.id=c.user_id ORDER BY c.created_at DESC LIMIT 200").all();
