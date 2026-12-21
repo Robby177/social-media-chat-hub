@@ -55,10 +55,10 @@ class PostgresSync {
       all: (...params) => this.request({ sql: normalized, params }).rows || [],
       run: (...params) => {
         let statement = normalized;
-        if (/^\\s*INSERT\\s+OR\\s+IGNORE\\s+/i.test(statement)) {
-          statement = statement.replace(/^\\s*INSERT\\s+OR\\s+IGNORE\\s+/i, "INSERT ") + " ON CONFLICT DO NOTHING";
+        if (/^\s*INSERT\s+OR\s+IGNORE\s+/i.test(statement)) {
+          statement = statement.replace(/^\s*INSERT\s+OR\s+IGNORE\s+/i, "INSERT ") + " ON CONFLICT DO NOTHING";
         }
-        if (/^\\s*INSERT\\s+INTO\\s+(users|messages|reply_rules|channel_connections)\\b/i.test(statement) && !/\\bRETURNING\\b/i.test(statement)) {
+        if (/^\s*INSERT\s+INTO\s+(users|messages|reply_rules|channel_connections)\b/i.test(statement) && !/\bRETURNING\b/i.test(statement)) {
           statement += " RETURNING id";
         }
         const result = this.request({ sql: statement, params });
