@@ -4,25 +4,23 @@ const express = require("express");
 const session = require("express-session");
 const rateLimit = require("express-rate-limit");
 const helmet = require("helmet");
-const Database = require("better-sqlite3");
+const { PostgresSync } = require("./postgres-sync");
 const OpenAI = require("openai");
 const path = require("node:path");
 
 const app = express();
 const port = Number(process.env.PORT || 3000);
-const db = new Database(process.env.DATABASE_PATH || "messages.db");
-db.pragma("journal_mode = WAL");
-db.pragma("busy_timeout = 5000");
-db.pragma("foreign_keys = ON");
+if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required. Configure the Neon PostgreSQL connection string.");
+const db = new PostgresSync(process.env.DATABASE_URL);
 
 db.exec(String.raw`
-  CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE COLLATE NOCASE, password_hash TEXT NOT NULL, auto_reply_enabled INTEGER NOT NULL DEFAULT 0, ai_business_context TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'active', suspension_reason TEXT NOT NULL DEFAULT '', suspended_at TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')));
-  CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, platform TEXT NOT NULL, contact_id TEXT NOT NULL, contact_name TEXT, direction TEXT NOT NULL CHECK(direction IN ('inbound','outbound')), body TEXT NOT NULL, external_id TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')));
-  CREATE TABLE IF NOT EXISTS reply_rules (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, keywords TEXT NOT NULL, reply TEXT NOT NULL, platform TEXT NOT NULL DEFAULT 'all', enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now')));
-  CREATE TABLE IF NOT EXISTS processed_events (platform TEXT NOT NULL, external_id TEXT NOT NULL, processed_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY(platform, external_id));
-  CREATE TABLE IF NOT EXISTS sessions (sid TEXT PRIMARY KEY, sess TEXT NOT NULL, expires_at INTEGER NOT NULL);
-  CREATE TABLE IF NOT EXISTS conversation_metadata (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, platform TEXT NOT NULL, contact_id TEXT NOT NULL, is_starred INTEGER NOT NULL DEFAULT 0, is_archived INTEGER NOT NULL DEFAULT 0, notes TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY(user_id,platform,contact_id));
-  CREATE TABLE IF NOT EXISTS channel_connections (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, platform TEXT NOT NULL, account_id TEXT NOT NULL, display_name TEXT NOT NULL, encrypted_token TEXT NOT NULL, metadata_json TEXT NOT NULL DEFAULT '{}', webhook_path TEXT, webhook_secret TEXT, status TEXT NOT NULL DEFAULT 'connected', created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE(platform, account_id));
+  CREATE TABLE IF NOT EXISTS users (id BIGSERIAL PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, auto_reply_enabled BIGINT NOT NULL DEFAULT 0, ai_business_context TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'active', suspension_reason TEXT NOT NULL DEFAULT '', suspended_at TEXT, created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP));
+  CREATE TABLE IF NOT EXISTS messages (id BIGSERIAL PRIMARY KEY, user_id BIGINT REFERENCES users(id) ON DELETE CASCADE, platform TEXT NOT NULL, contact_id TEXT NOT NULL, contact_name TEXT, direction TEXT NOT NULL CHECK(direction IN ('inbound','outbound')), body TEXT NOT NULL, external_id TEXT, created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP));
+  CREATE TABLE IF NOT EXISTS reply_rules (id BIGSERIAL PRIMARY KEY, user_id BIGINT REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, keywords TEXT NOT NULL, reply TEXT NOT NULL, platform TEXT NOT NULL DEFAULT 'all', enabled BIGINT NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP));
+  CREATE TABLE IF NOT EXISTS processed_events (platform TEXT NOT NULL, external_id TEXT NOT NULL, processed_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), PRIMARY KEY(platform, external_id));
+  CREATE TABLE IF NOT EXISTS sessions (sid TEXT PRIMARY KEY, sess TEXT NOT NULL, expires_at BIGINT NOT NULL);
+  CREATE TABLE IF NOT EXISTS conversation_metadata (user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, platform TEXT NOT NULL, contact_id TEXT NOT NULL, is_starred BIGINT NOT NULL DEFAULT 0, is_archived BIGINT NOT NULL DEFAULT 0, notes TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), PRIMARY KEY(user_id,platform,contact_id));
+  CREATE TABLE IF NOT EXISTS channel_connections (id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, platform TEXT NOT NULL, account_id TEXT NOT NULL, display_name TEXT NOT NULL, encrypted_token TEXT NOT NULL, metadata_json TEXT NOT NULL DEFAULT '{}', webhook_path TEXT, webhook_secret TEXT, status TEXT NOT NULL DEFAULT 'connected', created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), UNIQUE(platform, account_id));
 `);
 
 class SQLiteSessionStore extends session.Store {
@@ -56,17 +54,17 @@ class SQLiteSessionStore extends session.Store {
   }
 }
 function addColumnIfMissing(table, column, definition) {
-  const columns = db.prepare("PRAGMA table_info(" + table + ")").all();
+  const columns = db.prepare("SELECT column_name AS name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ?").all(table);
   if (!columns.some(row => row.name === column)) db.exec("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
 }
-addColumnIfMissing("users", "auto_reply_enabled", "INTEGER NOT NULL DEFAULT 0");
+addColumnIfMissing("users", "auto_reply_enabled", "BIGINT NOT NULL DEFAULT 0");
 addColumnIfMissing("users", "ai_business_context", "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing("users", "status", "TEXT NOT NULL DEFAULT 'active'");
 addColumnIfMissing("users", "suspension_reason", "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing("users", "suspended_at", "TEXT");
-addColumnIfMissing("messages", "user_id", "INTEGER REFERENCES users(id)");
-addColumnIfMissing("reply_rules", "user_id", "INTEGER REFERENCES users(id)");
-addColumnIfMissing("processed_events", "user_id", "INTEGER");
+addColumnIfMissing("messages", "user_id", "BIGINT REFERENCES users(id)");
+addColumnIfMissing("reply_rules", "user_id", "BIGINT REFERENCES users(id)");
+addColumnIfMissing("processed_events", "user_id", "BIGINT");
 db.exec("CREATE INDEX IF NOT EXISTS idx_messages_user_time ON messages(user_id, created_at); CREATE INDEX IF NOT EXISTS idx_rules_user_platform ON reply_rules(user_id, platform, enabled); CREATE INDEX IF NOT EXISTS idx_connections_user ON channel_connections(user_id); CREATE UNIQUE INDEX IF NOT EXISTS idx_one_connection_per_platform_user ON channel_connections(user_id, platform);");
 
 const scrypt = (password, salt) => crypto.scryptSync(password, salt, 64).toString("hex");
@@ -441,7 +439,7 @@ app.patch("/api/conversations/:platform/:contactId", requireAuth, (req, res) => 
   const archived = typeof req.body?.isArchived === "boolean" ? (req.body.isArchived ? 1 : 0) : current.is_archived;
   const notes = typeof req.body?.notes === "string" ? req.body.notes.trim() : current.notes;
   if (notes.length > 2000) return res.status(400).json({ error: "Conversation notes must be 2,000 characters or fewer." });
-  db.prepare("INSERT INTO conversation_metadata(user_id,platform,contact_id,is_starred,is_archived,notes,updated_at) VALUES (?,?,?,?,?,?,datetime('now')) ON CONFLICT(user_id,platform,contact_id) DO UPDATE SET is_starred=excluded.is_starred,is_archived=excluded.is_archived,notes=excluded.notes,updated_at=datetime('now')")
+  db.prepare("INSERT INTO conversation_metadata(user_id,platform,contact_id,is_starred,is_archived,notes,updated_at) VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id,platform,contact_id) DO UPDATE SET is_starred=excluded.is_starred,is_archived=excluded.is_archived,notes=excluded.notes,updated_at=CURRENT_TIMESTAMP")
     .run(req.session.userId, platform, contactId, starred, archived, notes);
   res.json({ ok: true, isStarred: Boolean(starred), isArchived: Boolean(archived), notes });
 });
@@ -624,7 +622,7 @@ app.use((error, req, res, next) => {
 app.get("*", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
 
 if (process.env.NODE_ENV === "production") {
-  const missing = ["SESSION_SECRET"].filter(key => !process.env[key] || process.env[key].length < 32);
+  const missing = ["SESSION_SECRET", "DATABASE_URL"].filter(key => !process.env[key] || process.env[key].length < 32);
   if (missing.length) throw new Error("Production startup blocked: configure a SESSION_SECRET of at least 32 characters.");
   if (!getEncryptionKey()) throw new Error("Production startup blocked: configure TOKEN_ENCRYPTION_KEY with exactly 32 random bytes.");
 }
