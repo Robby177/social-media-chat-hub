@@ -14,13 +14,13 @@ if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required. Config
 const db = new PostgresSync(process.env.DATABASE_URL);
 
 db.exec(String.raw`
-  CREATE TABLE IF NOT EXISTS users (id BIGSERIAL PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, auto_reply_enabled BIGINT NOT NULL DEFAULT 0, ai_business_context TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'active', suspension_reason TEXT NOT NULL DEFAULT '', suspended_at TEXT, created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP));
-  CREATE TABLE IF NOT EXISTS messages (id BIGSERIAL PRIMARY KEY, user_id BIGINT REFERENCES users(id) ON DELETE CASCADE, platform TEXT NOT NULL, contact_id TEXT NOT NULL, contact_name TEXT, direction TEXT NOT NULL CHECK(direction IN ('inbound','outbound')), body TEXT NOT NULL, external_id TEXT, created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP));
-  CREATE TABLE IF NOT EXISTS reply_rules (id BIGSERIAL PRIMARY KEY, user_id BIGINT REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, keywords TEXT NOT NULL, reply TEXT NOT NULL, platform TEXT NOT NULL DEFAULT 'all', enabled BIGINT NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP));
-  CREATE TABLE IF NOT EXISTS processed_events (platform TEXT NOT NULL, external_id TEXT NOT NULL, processed_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), PRIMARY KEY(platform, external_id));
+  CREATE TABLE IF NOT EXISTS users (id BIGSERIAL PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, auto_reply_enabled BIGINT NOT NULL DEFAULT 0, ai_business_context TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'active', suspension_reason TEXT NOT NULL DEFAULT '', suspended_at TEXT, created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP::text));
+  CREATE TABLE IF NOT EXISTS messages (id BIGSERIAL PRIMARY KEY, user_id BIGINT REFERENCES users(id) ON DELETE CASCADE, platform TEXT NOT NULL, contact_id TEXT NOT NULL, contact_name TEXT, direction TEXT NOT NULL CHECK(direction IN ('inbound','outbound')), body TEXT NOT NULL, external_id TEXT, created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP::text));
+  CREATE TABLE IF NOT EXISTS reply_rules (id BIGSERIAL PRIMARY KEY, user_id BIGINT REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, keywords TEXT NOT NULL, reply TEXT NOT NULL, platform TEXT NOT NULL DEFAULT 'all', enabled BIGINT NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP::text));
+  CREATE TABLE IF NOT EXISTS processed_events (platform TEXT NOT NULL, external_id TEXT NOT NULL, processed_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP::text), PRIMARY KEY(platform, external_id));
   CREATE TABLE IF NOT EXISTS sessions (sid TEXT PRIMARY KEY, sess TEXT NOT NULL, expires_at BIGINT NOT NULL);
-  CREATE TABLE IF NOT EXISTS conversation_metadata (user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, platform TEXT NOT NULL, contact_id TEXT NOT NULL, is_starred BIGINT NOT NULL DEFAULT 0, is_archived BIGINT NOT NULL DEFAULT 0, notes TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), PRIMARY KEY(user_id,platform,contact_id));
-  CREATE TABLE IF NOT EXISTS channel_connections (id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, platform TEXT NOT NULL, account_id TEXT NOT NULL, display_name TEXT NOT NULL, encrypted_token TEXT NOT NULL, metadata_json TEXT NOT NULL DEFAULT '{}', webhook_path TEXT, webhook_secret TEXT, status TEXT NOT NULL DEFAULT 'connected', created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), UNIQUE(platform, account_id));
+  CREATE TABLE IF NOT EXISTS conversation_metadata (user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, platform TEXT NOT NULL, contact_id TEXT NOT NULL, is_starred BIGINT NOT NULL DEFAULT 0, is_archived BIGINT NOT NULL DEFAULT 0, notes TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP::text), PRIMARY KEY(user_id,platform,contact_id));
+  CREATE TABLE IF NOT EXISTS channel_connections (id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, platform TEXT NOT NULL, account_id TEXT NOT NULL, display_name TEXT NOT NULL, encrypted_token TEXT NOT NULL, metadata_json TEXT NOT NULL DEFAULT '{}', webhook_path TEXT, webhook_secret TEXT, status TEXT NOT NULL DEFAULT 'connected', created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP::text), UNIQUE(platform, account_id));
 `);
 
 class SQLiteSessionStore extends session.Store {
@@ -439,7 +439,7 @@ app.patch("/api/conversations/:platform/:contactId", requireAuth, (req, res) => 
   const archived = typeof req.body?.isArchived === "boolean" ? (req.body.isArchived ? 1 : 0) : current.is_archived;
   const notes = typeof req.body?.notes === "string" ? req.body.notes.trim() : current.notes;
   if (notes.length > 2000) return res.status(400).json({ error: "Conversation notes must be 2,000 characters or fewer." });
-  db.prepare("INSERT INTO conversation_metadata(user_id,platform,contact_id,is_starred,is_archived,notes,updated_at) VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(user_id,platform,contact_id) DO UPDATE SET is_starred=excluded.is_starred,is_archived=excluded.is_archived,notes=excluded.notes,updated_at=CURRENT_TIMESTAMP")
+  db.prepare("INSERT INTO conversation_metadata(user_id,platform,contact_id,is_starred,is_archived,notes,updated_at) VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP::text) ON CONFLICT(user_id,platform,contact_id) DO UPDATE SET is_starred=excluded.is_starred,is_archived=excluded.is_archived,notes=excluded.notes,updated_at=CURRENT_TIMESTAMP::text")
     .run(req.session.userId, platform, contactId, starred, archived, notes);
   res.json({ ok: true, isStarred: Boolean(starred), isArchived: Boolean(archived), notes });
 });
