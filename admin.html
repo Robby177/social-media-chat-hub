@@ -1,15 +1,98 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Social Hub · Admin</title>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b1224"><title>Social Hub · Admin</title>
 <style>
-:root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;color:#e8ecf7;background:#0b1224}*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% 0,#25345b 0,transparent 34%),#0b1224;min-height:100vh}.wrap{max-width:1180px;margin:auto;padding:34px 22px}.head{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:30px}.brand{font-weight:800;font-size:19px}.brand span{color:#a9a2ff}.eyebrow{font-size:10px;letter-spacing:2px;color:#8f9cbb;font-weight:800;margin-bottom:8px}.head h1{font-size:30px;letter-spacing:-1px;margin:0}.sub{color:#9ba8c3;font-size:13px;margin-top:8px}.btn{border:1px solid #34415f;background:#17223d;color:#e8ecf7;padding:10px 14px;border-radius:10px;font-weight:700;cursor:pointer}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}.stat,.panel{background:#141f38;border:1px solid #293653;border-radius:15px;padding:18px;box-shadow:0 10px 30px #0002}.stat small{color:#9ba8c3}.stat strong{display:block;font-size:28px;margin-top:10px}.panel{margin-top:18px;overflow:hidden}.panel h2{font-size:15px;margin:0 0 15px}.tables{display:grid;grid-template-columns:1fr 1fr;gap:16px}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;min-width:440px;text-align:left}th,td{padding:11px 9px;border-bottom:1px solid #293653;font-size:11px;white-space:nowrap}th{color:#91a0bd;font-size:10px;text-transform:uppercase;letter-spacing:.7px}td{color:#dce3f2}.muted{color:#91a0bd}.status{color:#74dfb1}.error{color:#ff9b9b;padding:20px}@media(max-width:760px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.tables{grid-template-columns:1fr}.head{align-items:flex-start;flex-direction:column}.wrap{padding:24px 14px}.head h1{font-size:25px}}@media(max-width:420px){.grid{grid-template-columns:1fr 1fr}.stat{padding:13px}.stat strong{font-size:23px}}
-</style></head><body><main class="wrap"><header class="head"><div><div class="brand">SOCIAL <span>HUB</span> / ADMIN</div><div class="eyebrow" style="margin-top:25px">CONTROL CENTER</div><h1>Workspace overview</h1><p class="sub">Platform activity and account health at a glance.</p></div><input id="userSearch" placeholder="Search users" style="padding:10px;border-radius:9px"><button class="btn" id="refresh">↻ Refresh data</button><button class="btn" id="signout">Sign out admin</button></header>
-<section class="grid" id="stats"><div class="stat"><small>Loading dashboard…</small><strong>—</strong></div></section>
-<section class="tables"><div class="panel"><h2>Registered users · account moderation</h2><p class="sub">Sign out sessions or suspend accounts to block future logins.</p><div class="scroll"><table><thead><tr><th>ID</th><th>Email</th><th>Auto replies</th><th>Account</th><th>Joined</th><th>Moderation</th></tr></thead><tbody id="users"></tbody></table></div></div>
-<div class="panel"><h2>Connected channels</h2><div class="scroll"><table><thead><tr><th>Owner</th><th>Platform</th><th>Account</th><th>Status</th></tr></thead><tbody id="channels"></tbody></table></div></div></section>
-<section class="panel"><h2>Recent message activity</h2><div class="scroll"><table><thead><tr><th>User</th><th>Channel</th><th>Direction</th><th>Time</th></tr></thead><tbody id="activity"></tbody></table></div></section>
-<p class="sub" id="notice">Admin access is restricted to the configured administrator email.</p></main>
+:root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;color:#e8ecf7;background:#0b1224;color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% 0,#25345b 0,transparent 34%),#0b1224;min-height:100vh}.wrap{max-width:1240px;margin:auto;padding:34px 22px}.head{display:flex;justify-content:space-between;align-items:flex-end;gap:18px;margin-bottom:26px}.brand{font-weight:850;font-size:19px;letter-spacing:.5px}.brand span{color:#a9a2ff}.eyebrow{font-size:10px;letter-spacing:2px;color:#8f9cbb;font-weight:800;margin:24px 0 8px}.head h1{font-size:30px;letter-spacing:-1px;margin:0}.sub{color:#9ba8c3;font-size:13px;margin-top:8px}.actions{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.btn,input{border:1px solid #34415f;background:#17223d;color:#e8ecf7;padding:10px 13px;border-radius:10px;font:inherit}.btn{font-weight:700;cursor:pointer}.btn:hover{background:#243454}.btn:focus-visible,input:focus-visible{outline:2px solid #aaa1ff;outline-offset:2px}.btn:disabled{opacity:.55;cursor:wait}.grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}.stat,.panel{background:#141f38;border:1px solid #293653;border-radius:15px;padding:17px;box-shadow:0 10px 30px #0002;min-width:0}.stat small{color:#9ba8c3}.stat strong{display:block;font-size:27px;margin-top:9px;overflow-wrap:anywhere}.panel{margin-top:17px}.panel h2{font-size:15px;margin:0 0 14px}.tables{display:grid;grid-template-columns:1.15fr .85fr;gap:15px}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;min-width:540px;text-align:left}th,td{padding:11px 9px;border-bottom:1px solid #293653;font-size:12px;white-space:nowrap}th{color:#91a0bd;font-size:10px;text-transform:uppercase;letter-spacing:.7px}td{color:#dce3f2}.muted{color:#91a0bd}.status{color:#74dfb1}.suspended{color:#ff9b9b}.row-actions{display:flex;gap:6px}.row-actions .btn{padding:7px 9px;font-size:11px}.notice{margin-top:16px;color:#9ba8c3;font-size:13px;min-height:20px}.notice.error{color:#ff9b9b}.empty{text-align:center;color:#91a0bd;padding:22px}.search{min-width:190px}.section-head{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:12px}.section-head h2{margin:0}@media(max-width:980px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}.tables{grid-template-columns:1fr}}@media(max-width:600px){.wrap{padding:22px 13px}.head{align-items:stretch;flex-direction:column}.head h1{font-size:26px}.actions{width:100%}.actions>*{flex:1}.search{min-width:0;width:100%}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.stat{padding:13px}.stat strong{font-size:23px}.section-head{align-items:stretch;flex-direction:column}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main class="wrap">
+<header class="head">
+<div><div class="brand">SOCIAL <span>HUB</span> / ADMIN</div><div class="eyebrow">CONTROL CENTER</div><h1>Workspace overview</h1><p class="sub">Platform activity, account health and moderation.</p></div>
+<div class="actions"><input id="userSearch" class="search" type="search" placeholder="Search users" aria-label="Search users"><button class="btn" id="refresh" type="button">↻ Refresh</button><button class="btn" id="signout" type="button">Sign out</button></div>
+</header>
+<section class="grid" id="stats" aria-live="polite"><article class="stat"><small>Dashboard</small><strong>Loading…</strong></article></section>
+<section class="tables">
+<div class="panel"><div class="section-head"><h2>Registered users</h2><span class="sub" id="userCount"></span></div><p class="sub">Sign out active sessions or suspend accounts to block future logins.</p><div class="scroll"><table><thead><tr><th>ID</th><th>Email</th><th>Auto replies</th><th>Account</th><th>Joined</th><th>Moderation</th></tr></thead><tbody id="users"><tr><td colspan="6" class="empty">Loading users…</td></tr></tbody></table></div></div>
+<div class="panel"><h2>Connected channels</h2><div class="scroll"><table><thead><tr><th>Owner</th><th>Platform</th><th>Account</th><th>Status</th></tr></thead><tbody id="channels"><tr><td colspan="4" class="empty">Loading channels…</td></tr></tbody></table></div></div>
+</section>
+<section class="panel"><h2>Recent message activity</h2><div class="scroll"><table><thead><tr><th>User</th><th>Channel</th><th>Direction</th><th>Time</th></tr></thead><tbody id="activity"><tr><td colspan="4" class="empty">Loading activity…</td></tr></tbody></table></div></section>
+<p class="notice" id="notice" role="status" aria-live="polite">Administrator access is restricted to the configured administrator email.</p>
+</main>
 <script>
-const $=id=>document.getElementById(id);const esc=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-async function load(){ $("notice").textContent="Refreshing…";try{const response=await fetch("/api/admin/overview",{credentials:"same-origin",headers:{accept:"application/json"}});if(!response.ok)throw new Error(response.status===403?"This account is not an administrator.":"Could not load admin data.");const data=await response.json();const items=[["Users",data.totals.users],["Messages",data.totals.messages],["Inbound",data.totals.inbound],["Outbound",data.totals.outbound],["Connected channels",data.totals.channels],["Auto-reply enabled",data.totals.activeAutomations]];$("stats").innerHTML=items.map(([label,value])=>'<article class="stat"><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></article>').join("");window.adminUsers=data.users;$("users").innerHTML=data.users.map(u=>'<tr><td>'+esc(u.id)+'</td><td>'+esc(u.email)+'</td><td>'+ (u.auto_reply_enabled?'On':'Off')+'</td><td>'+esc(u.status||'active')+'</td><td>'+esc(u.created_at)+'</td><td><button class="btn" onclick="signOutUser('+u.id+')">Sign out</button> '+(u.status==='suspended'?'<button class="btn" onclick="setUserStatus('+u.id+',\'active\')">Restore</button>':'<button class="btn" onclick="setUserStatus('+u.id+',\'suspended\')">Suspend</button>')+'</td></tr>').join("")||'<tr><td colspan="4">No users yet.</td></tr>';$("channels").innerHTML=data.channels.map(c=>'<tr><td>'+esc(c.email)+'</td><td>'+esc(c.platform)+'</td><td>'+esc(c.display_name)+'</td><td class="status">'+esc(c.status)+'</td></tr>').join("")||'<tr><td colspan="4">No channels connected.</td></tr>';$("activity").innerHTML=data.recentMessages.map(m=>'<tr><td>'+esc(m.email||"Unknown")+'</td><td>'+esc(m.platform)+'</td><td>'+esc(m.direction)+'</td><td>'+esc(m.created_at)+'</td></tr>').join("")||'<tr><td colspan="4">No message activity.</td></tr>';$("notice").textContent="Signed in as "+data.adminEmail+" · data refreshed just now."}catch(error){$("notice").textContent=error.message;$("notice").className="error"}}
-async function signOutUser(id){const u=window.adminUsers.find(x=>x.id===id);if(!u||!confirm("Sign out all sessions for "+u.email+"?"))return;const r=await fetch("/api/admin/users/"+id+"/sign-out",{method:"POST",credentials:"same-origin"});const d=await r.json();$("notice").textContent=r.ok?u.email+" signed out.":d.error;load()}async function setUserStatus(id,status){const u=window.adminUsers.find(x=>x.id===id);const reason=status==="suspended"?prompt("Reason for suspension:","Violation of Social Hub rules"):"";if(status==="suspended"&&reason===null)return;if(!confirm((status==="suspended"?"Suspend ":"Restore ")+u.email+"?"))return;const r=await fetch("/api/admin/users/"+id+"/status",{method:"PATCH",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({status,reason})});const d=await r.json();$("notice").textContent=r.ok?u.email+" is now "+status:d.error;load()}$("userSearch").addEventListener("input",()=>{const q=$("userSearch").value.toLowerCase();document.querySelectorAll("#users tr").forEach(row=>row.style.display=row.textContent.toLowerCase().includes(q)?"":"none")});$("signout").addEventListener("click",async()=>{if(confirm("Sign out admin?")){await fetch("/api/logout",{method:"POST"});location.href="/"}});$("refresh").addEventListener("click",load);load();
-</script></body></html>
+"use strict";
+const $=id=>document.getElementById(id);
+const esc=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let adminUsers=[];
+let busy=false;
+function notice(message,isError=false){$("notice").textContent=message;$("notice").className=isError?"notice error":"notice";}
+async function api(url,options={}) {
+  const response=await fetch(url,{credentials:"same-origin",cache:"no-store",...options,headers:{accept:"application/json",...(options.headers||{})}});
+  const type=response.headers.get("content-type")||"";
+  const data=type.includes("application/json")?await response.json():{error:await response.text()};
+  if(!response.ok)throw new Error(data.error||"Request failed ("+response.status+").");
+  return data;
+}
+function emptyRow(cols,message){return '<tr><td colspan="'+cols+'" class="empty">'+esc(message)+'</td></tr>';}
+function renderUsers(){
+  const query=$("userSearch").value.trim().toLowerCase();
+  const users=adminUsers.filter(u=>[u.id,u.email,u.status,u.created_at].some(v=>String(v??"").toLowerCase().includes(query)));
+  $("userCount").textContent=users.length+" shown · "+adminUsers.length+" loaded";
+  $("users").innerHTML=users.map(u=>{
+    const id=Number(u.id);
+    const suspended=u.status==="suspended";
+    return '<tr><td>'+esc(id)+'</td><td>'+esc(u.email)+'</td><td>'+(u.auto_reply_enabled?'On':'Off')+'</td><td class="'+(suspended?'suspended':'status')+'">'+esc(u.status||"active")+'</td><td>'+esc(u.created_at)+'</td><td><div class="row-actions"><button class="btn" type="button" data-action="signout" data-id="'+esc(id)+'">Sign out</button><button class="btn" type="button" data-action="status" data-status="'+(suspended?'active':'suspended')+'" data-id="'+esc(id)+'">'+(suspended?'Restore':'Suspend')+'</button></div></td></tr>';
+  }).join("")||emptyRow(6,"No users match your search.");
+}
+async function load(){
+  if(busy)return;
+  $("refresh").disabled=true;
+  notice("Refreshing dashboard…");
+  try{
+    const data=await api("/api/admin/overview");
+    const totals=data.totals||{};
+    const items=[["Users",totals.users],["Messages",totals.messages],["Inbound",totals.inbound],["Outbound",totals.outbound],["Channels",totals.channels],["Auto-replies on",totals.activeAutomations]];
+    $("stats").innerHTML=items.map(([label,value])=>'<article class="stat"><small>'+esc(label)+'</small><strong>'+esc(value??0)+'</strong></article>').join("");
+    adminUsers=Array.isArray(data.users)?data.users:[];
+    renderUsers();
+    $("channels").innerHTML=(data.channels||[]).map(c=>'<tr><td>'+esc(c.email)+'</td><td>'+esc(c.platform)+'</td><td>'+esc(c.display_name)+'</td><td class="status">'+esc(c.status)+'</td></tr>').join("")||emptyRow(4,"No channels connected.");
+    $("activity").innerHTML=(data.recentMessages||[]).map(m=>'<tr><td>'+esc(m.email||"Unknown")+'</td><td>'+esc(m.platform)+'</td><td>'+esc(m.direction)+'</td><td>'+esc(m.created_at)+'</td></tr>').join("")||emptyRow(4,"No message activity.");
+    notice("Signed in as "+(data.adminEmail||"administrator")+" · refreshed just now.");
+  }catch(error){notice(error.message,true);}
+  finally{$("refresh").disabled=false;}
+}
+async function moderate(button){
+  if(busy)return;
+  const id=Number(button.dataset.id);
+  const user=adminUsers.find(u=>Number(u.id)===id);
+  if(!user||!Number.isSafeInteger(id)||id<1)return notice("That user could not be found. Refresh and try again.",true);
+  const action=button.dataset.action;
+  if(action==="signout"){
+    if(!confirm("Sign out all active sessions for "+user.email+"?"))return;
+  }else{
+    const status=button.dataset.status;
+    let reason="";
+    if(status==="suspended"){reason=prompt("Reason for suspension:","Violation of Social Hub rules");if(reason===null)return;}
+    if(!confirm((status==="suspended"?"Suspend ":"Restore ")+user.email+"?"))return;
+    return changeStatus(button,id,status,reason);
+  }
+  busy=true;button.disabled=true;
+  try{const result=await api("/api/admin/users/"+id+"/sign-out",{method:"POST"});notice((result.email||user.email)+" signed out · "+(result.signedOutSessions??0)+" session(s) revoked.");await load();}
+  catch(error){notice(error.message,true);}
+  finally{busy=false;button.disabled=false;}
+}
+async function changeStatus(button,id,status,reason){
+  busy=true;button.disabled=true;
+  try{const result=await api("/api/admin/users/"+id+"/status",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({status,reason})});notice((result.email||"User")+" is now "+status+".");await load();}
+  catch(error){notice(error.message,true);}
+  finally{busy=false;button.disabled=false;}
+}
+$("users").addEventListener("click",event=>{const button=event.target.closest("button[data-action]");if(button)void moderate(button);});
+$("userSearch").addEventListener("input",renderUsers);
+$("refresh").addEventListener("click",()=>void load());
+$("signout").addEventListener("click",async()=>{if(!confirm("Sign out of the administrator portal?"))return;try{await api("/api/logout",{method:"POST"});location.replace("/");}catch(error){notice(error.message,true);}});
+void load();
+</script>
+</body></html>
