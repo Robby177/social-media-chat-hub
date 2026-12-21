@@ -4,11 +4,13 @@ const { spawn } = require("node:child_process");
 const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
-const fs = require("node:fs");
+const { Client } = require("pg");
 
 let child;
 let baseUrl;
-let tempDir;
+let testClient;
+let testSchema;
+let testDatabaseUrl;
 
 async function unusedPort() {
   const server = net.createServer();
@@ -32,7 +34,14 @@ function sessionCookie(response) {
 }
 
 test("application smoke tests", { concurrency: false }, async t => {
-  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "social-hub-test-"));
+  assert.ok(process.env.DATABASE_URL, "DATABASE_URL must be configured for PostgreSQL smoke tests");
+  testClient = new Client({ connectionString: process.env.DATABASE_URL });
+  await testClient.connect();
+  testSchema = "smoke_" + process.pid + "_" + Date.now();
+  await testClient.query('CREATE SCHEMA "' + testSchema + '"');
+  const parsedDatabaseUrl = new URL(process.env.DATABASE_URL);
+  parsedDatabaseUrl.searchParams.set("options", "-csearch_path=" + testSchema);
+  testDatabaseUrl = parsedDatabaseUrl.toString();
   const port = await unusedPort();
   baseUrl = "http://127.0.0.1:" + port;
   child = spawn(process.execPath, ["server.js"], {
@@ -41,7 +50,7 @@ test("application smoke tests", { concurrency: false }, async t => {
       ...process.env,
       NODE_ENV: "test",
       PORT: String(port),
-      DATABASE_PATH: path.join(tempDir, "test.db"),
+      DATABASE_URL: testDatabaseUrl,
       SESSION_SECRET: "test-session-secret-with-more-than-32-characters",
       TOKEN_ENCRYPTION_KEY: "a".repeat(64),
       AUTO_REPLY_ENABLED: "false",
@@ -276,6 +285,8 @@ test("application smoke tests", { concurrency: false }, async t => {
         child.once("exit", () => { clearTimeout(timeout); resolve(); });
       });
     }
-    if (tempDir) fs.rmSync(tempDir, { recursive: true, force: true });
+    if (testClient) {
+      try { await testClient.query('DROP SCHEMA IF EXISTS "' + testSchema + '" CASCADE'); } finally { await testClient.end(); }
+    }
   });
 });
