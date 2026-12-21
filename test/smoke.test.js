@@ -168,12 +168,12 @@ test("application smoke tests", { concurrency: false }, async t => {
   });
 
   await t.test("restricts the admin portal and overview to the configured admin", async () => {
-    const anonymousPage = await request("/admin", { redirect: "manual" });
+    const anonymousPage = await request("/admin-portal", { redirect: "manual" });
     assert.equal(anonymousPage.status, 302);
     const anonymousApi = await request("/api/admin/overview");
     assert.equal(anonymousApi.status, 401);
 
-    const regularPage = await request("/admin", { redirect: "manual" }, userACookie);
+    const regularPage = await request("/admin-portal", { redirect: "manual" }, userACookie);
     assert.equal(regularPage.status, 403);
     const regularApi = await request("/api/admin/overview", {}, userACookie);
     assert.equal(regularApi.status, 403);
@@ -184,7 +184,7 @@ test("application smoke tests", { concurrency: false }, async t => {
     });
     assert.equal(adminRegister.status, 201);
     const adminCookie = sessionCookie(adminRegister);
-    const adminPage = await request("/admin", {}, adminCookie);
+    const adminPage = await request("/admin-portal", {}, adminCookie);
     assert.equal(adminPage.status, 200);
     assert.match(await adminPage.text(), /Workspace overview/);
     const overview = await request("/api/admin/overview", {}, adminCookie);
