@@ -13,8 +13,8 @@ services:
         value: 22.16.0
       - key: NODE_ENV
         value: production
-      - key: DATABASE_PATH
-        value: /tmp/messages.db
+      - key: DATABASE_URL
+        sync: false
       - key: TRUST_PROXY
         value: "true"
       - key: SESSION_SECRET
