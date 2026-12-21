@@ -290,9 +290,9 @@ if (owner) {
 async function sendSignupNotification(newUserEmail, userId) {
   const apiKey = String(process.env.RESEND_API_KEY || "").trim();
   const recipient = String(process.env.ADMIN_EMAIL || "").trim();
-  const sender = String(process.env.NOTIFICATION_FROM_EMAIL || "").trim();
+  const sender = String(process.env.NOTIFICATION_FROM_EMAIL || process.env.EMAIL_FROM || "").trim();
   if (!apiKey || !recipient || !sender) {
-    console.warn("Signup notification not sent: configure RESEND_API_KEY, ADMIN_EMAIL and NOTIFICATION_FROM_EMAIL.");
+    console.warn("Signup notification not sent: configure RESEND_API_KEY, ADMIN_EMAIL and NOTIFICATION_FROM_EMAIL (or EMAIL_FROM).");
     return false;
   }
   try {
