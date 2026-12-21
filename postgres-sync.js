@@ -49,7 +49,7 @@ class PostgresSync {
   }
 
   prepare(sql) {
-    const normalized = String(sql).replace(/\?/g, (_, offset) => "$" + (String(sql).slice(0, offset).match(/\?/g) || []).length + 1);
+    const normalized = String(sql).replace(/\?/g, (_, offset) => "$" + ((String(sql).slice(0, offset).match(/\?/g) || []).length + 1));
     return {
       get: (...params) => this.request({ sql: normalized, params }).rows?.[0],
       all: (...params) => this.request({ sql: normalized, params }).rows || [],
