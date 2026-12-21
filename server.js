@@ -366,10 +366,16 @@ app.get("/api/session", (req, res) => {
 });
 app.get("/health", (req, res) => res.status(200).json({ ok: true, service: "social-media-chat-hub" }));
 app.get("/admin", (req, res) => {
-  const adminEmail = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase();
-  const sessionEmail = String(req.session?.email || "").trim().toLowerCase();
   if (!req.session?.userId) return res.redirect("/");
-  if (!adminEmail || sessionEmail !== adminEmail) return res.status(403).send("Administrator access required.");
+  const adminEmail = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+  const account = db.prepare("SELECT email,status FROM users WHERE id=?").get(req.session.userId);
+  const accountEmail = String(account?.email || "").trim().toLowerCase();
+  if (!account || account.status !== "active") {
+    return req.session.destroy(() => res.redirect("/"));
+  }
+  if (!adminEmail || accountEmail !== adminEmail) {
+    return res.status(403).send("Administrator access required.");
+  }
   return res.sendFile(path.join(__dirname, "admin.html"));
 });
 app.get("/api/admin/overview", requireAdmin, (req, res) => {
