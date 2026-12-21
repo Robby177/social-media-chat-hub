@@ -179,10 +179,18 @@ test("application smoke tests", { concurrency: false }, async t => {
     const revokedSession = await request("/api/session", {}, userBCookie);
     assert.equal((await revokedSession.json()).authenticated, false);
 
+    const activeLoginBeforeSuspension = await request("/api/login", {
+      method: "POST", body: JSON.stringify({ email: "second@example.test", password: "another-secure-password-2" })
+    });
+    assert.equal(activeLoginBeforeSuspension.status, 200);
+    const activeUserCookie = sessionCookie(activeLoginBeforeSuspension);
+
     const suspended = await request("/api/admin/users/2/status", {
       method: "PATCH", body: JSON.stringify({ status: "suspended", reason: "Repeated abuse" })
     }, adminCookie);
     assert.equal(suspended.status, 200);
+    const suspendedSession = await request("/api/session", {}, activeUserCookie);
+    assert.equal((await suspendedSession.json()).authenticated, false);
     const blockedLogin = await request("/api/login", {
       method: "POST", body: JSON.stringify({ email: "second@example.test", password: "another-secure-password-2" })
     });
