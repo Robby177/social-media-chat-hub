@@ -141,9 +141,11 @@ function requireAuth(req, res, next) {
 
 function requireAdmin(req, res, next) {
   const adminEmail = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase();
-  const sessionEmail = String(req.session?.email || "").trim().toLowerCase();
-  if (!adminEmail || !req.session?.userId || !sessionEmail || sessionEmail !== adminEmail) {
-    return res.status(req.session?.userId ? 403 : 401).json({ error: "Administrator access required." });
+  if (!req.session?.userId) return res.status(401).json({ error: "Administrator access required." });
+  const account = db.prepare("SELECT email,status FROM users WHERE id=?").get(req.session.userId);
+  const sessionEmail = String(account?.email || "").trim().toLowerCase();
+  if (!account || account.status !== "active" || !adminEmail || sessionEmail !== adminEmail) {
+    return res.status(403).json({ error: "Administrator access required." });
   }
   return next();
 }
@@ -356,7 +358,14 @@ app.post("/api/login", (req, res) => {
   });
 });
 app.post("/api/logout", (req, res) => req.session.destroy(() => res.json({ ok: true })));
-app.get("/api/session", (req, res) => res.json({ authenticated: Boolean(req.session?.userId), email: req.session?.email || null }));
+app.get("/api/session", (req, res) => {
+  if (!req.session?.userId) return res.json({ authenticated: false, email: null });
+  const account = db.prepare("SELECT email,status FROM users WHERE id=?").get(req.session.userId);
+  if (!account || account.status !== "active") {
+    return req.session.destroy(() => res.json({ authenticated: false, email: null }));
+  }
+  res.json({ authenticated: true, email: account.email });
+});
 app.get("/health", (req, res) => res.status(200).json({ ok: true, service: "social-media-chat-hub" }));
 app.get("/admin", (req, res) => {
   const adminEmail = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase();
