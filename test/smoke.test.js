@@ -44,6 +44,7 @@ test("application smoke tests", { concurrency: false }, async t => {
   testDatabaseUrl = parsedDatabaseUrl.toString();
   const port = await unusedPort();
   baseUrl = "http://127.0.0.1:" + port;
+  let startupError = "";
   child = spawn(process.execPath, ["server.js"], {
     cwd: path.resolve(__dirname, ".."),
     env: {
@@ -57,12 +58,24 @@ test("application smoke tests", { concurrency: false }, async t => {
       OPENAI_API_KEY: "",
       ADMIN_EMAIL: "admin@example.test"
     },
-    stdio: "ignore"
+    stdio: ["ignore", "ignore", "pipe"]
   });
 
+  t.after(async () => {
+    if (child && child.exitCode === null) {
+      child.kill("SIGTERM");
+      await new Promise(resolve => {
+        const timeout = setTimeout(resolve, 2000);
+        child.once("exit", () => { clearTimeout(timeout); resolve(); });
+      });
+    }
+    if (testClient) await testClient.end();
+  });
+
+  child.stderr?.on("data", chunk => { startupError += chunk.toString(); });
   let ready = false;
   for (let attempt = 0; attempt < 100; attempt += 1) {
-    if (child.exitCode !== null) throw new Error("Application exited before it became healthy.");
+    if (child.exitCode !== null) throw new Error("Application exited before it became healthy. " + startupError);
     try {
       const response = await fetch(baseUrl + "/health");
       if (response.ok) { ready = true; break; }
@@ -277,14 +290,4 @@ test("application smoke tests", { concurrency: false }, async t => {
     assert.equal((await (await request("/api/session", {}, loggedInCookie)).json()).authenticated, true);
   });
 
-  t.after(async () => {
-    if (child && child.exitCode === null) {
-      child.kill("SIGTERM");
-      await new Promise(resolve => {
-        const timeout = setTimeout(resolve, 2000);
-        child.once("exit", () => { clearTimeout(timeout); resolve(); });
-      });
-    }
-    if (testClient) await testClient.end();
-  });
 });
