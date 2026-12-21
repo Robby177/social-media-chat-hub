@@ -2,14 +2,12 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
 const net = require("node:net");
-const os = require("node:os");
 const path = require("node:path");
 const { Client } = require("pg");
 
 let child;
 let baseUrl;
 let testClient;
-let testSchema;
 let testDatabaseUrl;
 
 async function unusedPort() {
@@ -35,13 +33,17 @@ function sessionCookie(response) {
 
 test("application smoke tests", { concurrency: false }, async t => {
   assert.ok(process.env.DATABASE_URL, "DATABASE_URL must be configured for PostgreSQL smoke tests");
-  testClient = new Client({ connectionString: process.env.DATABASE_URL });
-  await testClient.connect();
-  testSchema = "smoke_" + process.pid + "_" + Date.now();
-  await testClient.query('CREATE SCHEMA "' + testSchema + '"');
   const parsedDatabaseUrl = new URL(process.env.DATABASE_URL);
-  parsedDatabaseUrl.searchParams.set("options", "-csearch_path=" + testSchema);
+  parsedDatabaseUrl.pathname = "/social_hub_test";
+  parsedDatabaseUrl.searchParams.delete("options");
   testDatabaseUrl = parsedDatabaseUrl.toString();
+  testClient = new Client({ connectionString: testDatabaseUrl });
+  await testClient.connect();
+  await testClient.query("DROP SCHEMA IF EXISTS public CASCADE");
+  await testClient.query("CREATE SCHEMA public");
+  await testClient.query("GRANT ALL ON SCHEMA public TO CURRENT_USER");
+  await testClient.end();
+  testClient = null;
   const port = await unusedPort();
   baseUrl = "http://127.0.0.1:" + port;
   let startupError = "";
