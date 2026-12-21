@@ -38,7 +38,11 @@ const client = new Client({
         const request = JSON.parse(Buffer.from(bytes.subarray(HEADER_BYTES, HEADER_BYTES + length)).toString("utf8"));
         const result = await client.query(request.sql, request.params?.length ? request.params : undefined);
         const finalResult = Array.isArray(result) ? result[result.length - 1] : result;
-        write({ rows: finalResult?.rows || [], rowCount: finalResult?.rowCount || 0, command: finalResult?.command || "" }, 1);
+        const rows = (finalResult?.rows || []).map(row => Object.fromEntries(Object.entries(row).map(([key, value]) => [
+          key,
+          ["id", "user_id", "count", "auto_reply_enabled", "enabled", "is_starred", "is_archived"].includes(key) && typeof value === "string" && /^\\d+$/.test(value) ? Number(value) : value
+        ])));
+        write({ rows, rowCount: finalResult?.rowCount || 0, command: finalResult?.command || "" }, 1);
       } catch (error) {
         write({ error: error.message, code: error.code }, 3);
       }
