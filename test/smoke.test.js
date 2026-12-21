@@ -285,8 +285,6 @@ test("application smoke tests", { concurrency: false }, async t => {
         child.once("exit", () => { clearTimeout(timeout); resolve(); });
       });
     }
-    if (testClient) {
-      try { await testClient.query('DROP SCHEMA IF EXISTS "' + testSchema + '" CASCADE'); } finally { await testClient.end(); }
-    }
+    if (testClient) await testClient.end();
   });
 });
