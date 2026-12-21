@@ -27,6 +27,8 @@ const $=id=>document.getElementById(id);
 const esc=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let adminUsers=[];
 let busy=false;
+let loading=false;
+let currentAdminEmail="";
 function notice(message,isError=false){$("notice").textContent=message;$("notice").className=isError?"notice error":"notice";}
 async function api(url,options={}) {
   const response=await fetch(url,{credentials:"same-origin",cache:"no-store",...options,headers:{accept:"application/json",...(options.headers||{})}});
@@ -43,11 +45,13 @@ function renderUsers(){
   $("users").innerHTML=users.map(u=>{
     const id=Number(u.id);
     const suspended=u.status==="suspended";
+    const isSelf=String(u.email||"").toLowerCase()===currentAdminEmail;
     return '<tr><td>'+esc(id)+'</td><td>'+esc(u.email)+'</td><td>'+(u.auto_reply_enabled?'On':'Off')+'</td><td class="'+(suspended?'suspended':'status')+'">'+esc(u.status||"active")+'</td><td>'+esc(u.created_at)+'</td><td><div class="row-actions"><button class="btn" type="button" data-action="signout" data-id="'+esc(id)+'">Sign out</button><button class="btn" type="button" data-action="status" data-status="'+(suspended?'active':'suspended')+'" data-id="'+esc(id)+'">'+(suspended?'Restore':'Suspend')+'</button></div></td></tr>';
   }).join("")||emptyRow(6,"No users match your search.");
 }
 async function load(){
-  if(busy)return;
+  if(loading)return;
+  loading=true;
   $("refresh").disabled=true;
   notice("Refreshing dashboard…");
   try{
@@ -56,12 +60,13 @@ async function load(){
     const items=[["Users",totals.users],["Messages",totals.messages],["Inbound",totals.inbound],["Outbound",totals.outbound],["Channels",totals.channels],["Auto-replies on",totals.activeAutomations]];
     $("stats").innerHTML=items.map(([label,value])=>'<article class="stat"><small>'+esc(label)+'</small><strong>'+esc(value??0)+'</strong></article>').join("");
     adminUsers=Array.isArray(data.users)?data.users:[];
+    currentAdminEmail=String(data.adminEmail||"").trim().toLowerCase();
     renderUsers();
     $("channels").innerHTML=(data.channels||[]).map(c=>'<tr><td>'+esc(c.email)+'</td><td>'+esc(c.platform)+'</td><td>'+esc(c.display_name)+'</td><td class="status">'+esc(c.status)+'</td></tr>').join("")||emptyRow(4,"No channels connected.");
     $("activity").innerHTML=(data.recentMessages||[]).map(m=>'<tr><td>'+esc(m.email||"Unknown")+'</td><td>'+esc(m.platform)+'</td><td>'+esc(m.direction)+'</td><td>'+esc(m.created_at)+'</td></tr>').join("")||emptyRow(4,"No message activity.");
     notice("Signed in as "+(data.adminEmail||"administrator")+" · refreshed just now.");
   }catch(error){notice(error.message,true);}
-  finally{$("refresh").disabled=false;}
+  finally{loading=false;$("refresh").disabled=false;}
 }
 async function moderate(button){
   if(busy)return;
