@@ -6,7 +6,7 @@ Social Hub is a responsive multi-user messaging dashboard for teams and small bu
 
 - Email/password registration and login with salted scrypt password hashes.
 - Private user workspaces: message history, reply rules, channel connections and AI business context are scoped to the signed-in user.
-- SQLite persistence for application data and login sessions.
+- Neon PostgreSQL persistence for application data and login sessions.
 - Encrypted provider tokens using AES-256-GCM.
 - Connect and disconnect one Telegram bot, WhatsApp Business number, Facebook Page and Instagram professional account per user.
 - Telegram webhook registration is configured automatically when a bot is connected.
@@ -108,7 +108,7 @@ This repository includes a Render Blueprint in `render.yaml`.
 
 1. Push or merge this branch into `main` on GitHub.
 2. In Render, choose **New → Blueprint**, connect the `Robby177/social-media-chat-hub` repository, and select the branch containing `render.yaml`.
-3. This project currently uses SQLite at `/tmp/messages.db` on the free Render plan. **That filesystem is temporary:** accounts, messages, sessions and encrypted channel credentials can be lost when the service restarts or redeploys. A persistent disk requires a paid Render web-service plan; for durable free-tier data, migrate the app to an external managed database before relying on it for production.
+3. The application uses Neon PostgreSQL through the `DATABASE_URL` environment variable. Use Neon's pooled connection string for runtime traffic and keep it secret.
 4. During Blueprint setup, enter a secure `TOKEN_ENCRYPTION_KEY` (64 hexadecimal characters generated with the command below). Keep it private and back it up securely; losing it makes saved provider tokens unreadable.
 5. Set `ADMIN_EMAIL` to the exact email address that should administer the portal. Only a registered account signed in with that email can open `/admin`. After the first deploy, add `APP_BASE_URL` using your Render HTTPS service URL. Add `META_VERIFY_TOKEN` and `META_APP_SECRET` when configuring Meta webhooks. Add `OPENAI_API_KEY` only if you want AI fallback replies. Each user can save their own business information in the Automations page. Redeploy after changing environment variables.
 6. Open the service URL, register your account, and test sign-in, inbox, and each channel separately. Keep `AUTO_REPLY_ENABLED=false` until real-provider tests are complete.
