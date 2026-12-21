@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "check": "node --check server.js && node --check public/app.js",
+    "check": "node --check server.js && node --check postgres-sync.js && node --check postgres-worker.js && node --check public/app.js",
     "test": "npm run check && node --test"
   },
   "engines": {
