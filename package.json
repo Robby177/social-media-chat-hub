@@ -20,6 +20,7 @@
     "express-rate-limit": "^7.5.0",
     "express-session": "^1.18.1",
     "helmet": "^8.0.0",
-    "openai": "^4.85.4"
+    "openai": "^4.85.4",
+    "pg": "^8.16.3"
   }
 }
