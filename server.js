@@ -23,7 +23,7 @@ db.exec(String.raw`
   CREATE TABLE IF NOT EXISTS channel_connections (id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE, platform TEXT NOT NULL, account_id TEXT NOT NULL, display_name TEXT NOT NULL, encrypted_token TEXT NOT NULL, metadata_json TEXT NOT NULL DEFAULT '{}', webhook_path TEXT, webhook_secret TEXT, status TEXT NOT NULL DEFAULT 'connected', created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP::text), UNIQUE(platform, account_id));
 `);
 
-class SQLiteSessionStore extends session.Store {
+class PostgresSessionStore extends session.Store {
   constructor(database) { super(); this.db = database; }
   get(sid, callback) {
     try {
@@ -265,7 +265,7 @@ app.use(helmet({ contentSecurityPolicy: false }));
 app.use(express.json({ limit: "1mb", verify: (req, res, buffer) => { req.rawBody = Buffer.from(buffer); } }));
 app.use(express.urlencoded({ extended: false, limit: "32kb" }));
 app.use(session({
-  store: new SQLiteSessionStore(db),
+  store: new PostgresSessionStore(db),
   name: "smch.sid", secret: process.env.SESSION_SECRET || "development-only-change-me",
   resave: false, saveUninitialized: false,
   cookie: { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 1000 * 60 * 60 * 12 }
@@ -338,7 +338,7 @@ app.post("/api/register", (req, res) => {
       req.session.save(saveError => { if (saveError) return res.status(500).json({ error: "Could not save your session." }); res.status(201).json({ ok: true, email }); void sendSignupNotification(email, Number(result.lastInsertRowid)); });
     });
   } catch (error) {
-    if (String(error.code || "").includes("SQLITE_CONSTRAINT")) return res.status(409).json({ error: "An account with this email already exists." });
+    if ((error.code === "23505" || String(error.code || "").includes("SQLITE_CONSTRAINT"))) return res.status(409).json({ error: "An account with this email already exists." });
     return res.status(500).json({ error: "Registration failed." });
   }
 });
@@ -538,7 +538,7 @@ app.post("/api/connections/meta", requireAuth, async (req, res) => {
       .run(req.session.userId, platform, accountId, displayName, encrypt(token), JSON.stringify(metadata));
     res.status(201).json({ ok: true, connection: { platform, displayName } });
   } catch (error) {
-    if (String(error.code || "").includes("SQLITE_CONSTRAINT")) return res.status(409).json({ error: "This provider account is already connected to a workspace." });
+    if ((error.code === "23505" || String(error.code || "").includes("SQLITE_CONSTRAINT"))) return res.status(409).json({ error: "This provider account is already connected to a workspace." });
     res.status(400).json({ error: error.message });
   }
 });
@@ -556,7 +556,7 @@ app.post("/api/connections/instagram", requireAuth, async (req, res) => {
       .run(req.session.userId, "instagram", instagramUserId, "@" + (profile.username || instagramUserId), encrypt(token), JSON.stringify({ instagramUserId }));
     res.status(201).json({ ok: true, connection: { platform: "instagram", displayName: "@" + (profile.username || instagramUserId) } });
   } catch (error) {
-    if (String(error.code || "").includes("SQLITE_CONSTRAINT")) return res.status(409).json({ error: "This Instagram account is already connected to a workspace." });
+    if ((error.code === "23505" || String(error.code || "").includes("SQLITE_CONSTRAINT"))) return res.status(409).json({ error: "This Instagram account is already connected to a workspace." });
     res.status(400).json({ error: error.message });
   }
 });
