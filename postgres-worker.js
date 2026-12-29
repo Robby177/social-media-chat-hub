@@ -1,6 +1,6 @@
 "use strict";
 const { parentPort, workerData } = require("node:worker_threads");
-const { Client } = require("pg");
+const { Pool } = require("pg");
 
 const HEADER_BYTES = 16;
 const shared = workerData.shared;
@@ -20,27 +20,37 @@ function write(value, state) {
   Atomics.notify(control, 0);
 }
 
-const client = new Client({
+// Neon may suspend its compute while idle. A single long-lived Client then
+// becomes stale and cannot recover. Pool evicts idle sockets and reconnects
+// on demand when the next request wakes the Neon compute.
+const pool = new Pool({
   connectionString: workerData.connectionString,
-  connectionTimeoutMillis: 15000,
+  connectionTimeoutMillis: 20000,
   query_timeout: 25000,
   keepAlive: true,
+  max: 1,
+  idleTimeoutMillis: 5000,
   application_name: "social-media-chat-hub"
+});
+
+pool.on("error", error => {
+  // pg.Pool removes failed idle clients; the next query can create a fresh one.
+  console.warn("PostgreSQL idle connection closed:", error.message);
 });
 
 (async () => {
   try {
-    await client.connect();
+    await pool.query("SELECT 1");
     write({ ready: true }, 2);
     parentPort.on("message", async () => {
       try {
         const length = Atomics.load(control, 1);
         const request = JSON.parse(Buffer.from(bytes.subarray(HEADER_BYTES, HEADER_BYTES + length)).toString("utf8"));
-        const result = await client.query(request.sql, request.params?.length ? request.params : undefined);
+        const result = await pool.query(request.sql, request.params?.length ? request.params : undefined);
         const finalResult = Array.isArray(result) ? result[result.length - 1] : result;
         const rows = (finalResult?.rows || []).map(row => Object.fromEntries(Object.entries(row).map(([key, value]) => [
           key,
-          ["id", "user_id", "count", "auto_reply_enabled", "enabled", "is_starred", "is_archived"].includes(key) && typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value
+          ["id", "user_id", "count", "auto_reply_enabled", "enabled", "is_starred", "is_archived"].includes(key) && typeof value === "string" && /^\\d+$/.test(value) ? Number(value) : value
         ])));
         write({ rows, rowCount: finalResult?.rowCount || 0, command: finalResult?.command || "" }, 1);
       } catch (error) {
