@@ -298,6 +298,22 @@ app.use("/api", (req, res, next) => {
   }
   return next();
 });
+// Keep administrator assets private even if a copy is accidentally placed in /public.
+app.use((req, res, next) => {
+  const pathname = String(req.path || "").toLowerCase();
+  if (/^\/admin(?:\.html)?\/?$/.test(pathname) || pathname.startsWith("/api/admin/")) {
+    res.set({
+      "X-Robots-Tag": "noindex, nofollow, noarchive",
+      "Cache-Control": "no-store, private",
+      "Pragma": "no-cache",
+      "Referrer-Policy": "no-referrer"
+    });
+  }
+  if (/^\/admin\.html\/?$/.test(pathname)) {
+    return res.status(404).type("text").send("Not found");
+  }
+  next();
+});
 app.use(express.static(path.join(__dirname, "public")));
 
 let owner = db.prepare("SELECT id FROM users ORDER BY id LIMIT 1").get();
