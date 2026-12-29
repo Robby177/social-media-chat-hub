@@ -8,6 +8,18 @@
 </style>
 </head>
 <body>
+<div id="adminGate" style="position:fixed;inset:0;z-index:9999;display:grid;place-items:center;padding:20px;background:#080e1d">
+  <form id="adminGateForm" style="width:min(100%,420px);padding:28px;border:1px solid #34415f;border-radius:18px;background:#141f38;box-shadow:0 20px 70px #0008">
+    <div style="font-size:11px;letter-spacing:2px;color:#aaa1ff;font-weight:800">PRIVATE ADMIN AREA</div>
+    <h1 style="font-size:24px;margin:12px 0 8px">Confirm your password</h1>
+    <p style="color:#9ba8c3;font-size:13px;line-height:1.6">Enter your administrator password each time you open the admin portal. Verification expires after 10 minutes.</p>
+    <label for="adminGatePassword" style="display:block;margin:18px 0 7px;font-size:12px;color:#cbd5e8">Administrator password</label>
+    <input id="adminGatePassword" type="password" autocomplete="current-password" required maxlength="200" style="width:100%;padding:13px;border:1px solid #34415f;border-radius:10px;background:#0b1224;color:#fff">
+    <button id="adminGateSubmit" class="btn" type="submit" style="width:100%;margin-top:14px;background:#6d63dc;border-color:#6d63dc">Unlock admin portal</button>
+    <p id="adminGateError" role="alert" style="min-height:20px;color:#ff9b9b;font-size:12px;margin:12px 0 0"></p>
+    <a href="/logout" style="color:#9ba8c3;font-size:12px">Not you? Sign out</a>
+  </form>
+</div>
 <main class="wrap">
 <header class="head">
 <div><div class="brand">SOCIAL <span>HUB</span> / ADMIN</div><div class="eyebrow">CONTROL CENTER</div><h1>Workspace overview</h1><p class="sub">Platform activity, account health and moderation.</p></div>
@@ -98,6 +110,30 @@ $("users").addEventListener("click",event=>{const button=event.target.closest("b
 $("userSearch").addEventListener("input",renderUsers);
 $("refresh").addEventListener("click",()=>void load());
 $("signout").addEventListener("click",async()=>{if(!confirm("Sign out of the administrator portal?"))return;try{await api("/api/logout",{method:"POST"});location.replace("/");}catch(error){notice(error.message,true);}});
-void load();
+async function checkAdminAccess(){
+  try{
+    const access=await api("/api/admin/access");
+    if(access.authorized&&access.verified){$("adminGate").remove();void load();}
+    else $("adminGatePassword").focus();
+  }catch(error){
+    $("adminGateError").textContent=error.message;
+    $("adminGateSubmit").disabled=true;
+    if(error.message.toLowerCase().includes("sign in"))setTimeout(()=>location.replace("/"),1200);
+  }
+}
+$("adminGateForm").addEventListener("submit",async event=>{
+  event.preventDefault();
+  const button=$("adminGateSubmit");
+  button.disabled=true;
+  $("adminGateError").textContent="";
+  try{
+    await api("/api/admin/reauth",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:$("adminGatePassword").value})});
+    $("adminGatePassword").value="";
+    $("adminGate").remove();
+    void load();
+  }catch(error){$("adminGateError").textContent=error.message;$("adminGatePassword").select();}
+  finally{button.disabled=false;}
+});
+void checkAdminAccess();
 </script>
 </body></html>
