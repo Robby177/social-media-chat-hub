@@ -10,6 +10,12 @@ const path = require("node:path");
 
 const app = express();
 const port = Number(process.env.PORT || 3000);
+if (process.env.NODE_ENV === "production") {
+  const sessionSecret = String(process.env.SESSION_SECRET || "");
+  if (sessionSecret.length < 32 || sessionSecret === "development-only-change-me") {
+    throw new Error("Production requires a unique SESSION_SECRET of at least 32 characters.");
+  }
+}
 if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required. Configure the Neon PostgreSQL connection string.");
 const db = new PostgresSync(process.env.DATABASE_URL);
 
