@@ -50,7 +50,7 @@ pool.on("error", error => {
         const finalResult = Array.isArray(result) ? result[result.length - 1] : result;
         const rows = (finalResult?.rows || []).map(row => Object.fromEntries(Object.entries(row).map(([key, value]) => [
           key,
-          ["id", "user_id", "count", "auto_reply_enabled", "enabled", "is_starred", "is_archived"].includes(key) && typeof value === "string" && /^\\d+$/.test(value) ? Number(value) : value
+          ["id", "user_id", "count", "auto_reply_enabled", "enabled", "is_starred", "is_archived"].includes(key) && typeof value === "string" && /^[0-9]+$/.test(value) ? Number(value) : value
         ])));
         write({ rows, rowCount: finalResult?.rowCount || 0, command: finalResult?.command || "" }, 1);
       } catch (error) {
