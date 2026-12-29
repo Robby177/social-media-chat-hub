@@ -389,6 +389,13 @@ app.get("/api/session", (req, res) => {
   res.json({ authenticated: true, email: account.email });
 });
 app.get("/health", (req, res) => res.status(200).json({ ok: true, service: "social-media-chat-hub" }));
+app.get("/logout", (req, res) => {
+  req.session.destroy(error => {
+    res.clearCookie("smch.sid", { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production" });
+    if (error) return res.status(500).send("Could not end the session. Please clear this site's cookies and try again.");
+    return res.redirect("/");
+  });
+});
 app.get("/admin-portal", (req, res) => {
   if (!req.session?.userId) return res.redirect("/");
   const adminEmail = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase();
@@ -398,7 +405,7 @@ app.get("/admin-portal", (req, res) => {
     return req.session.destroy(() => res.redirect("/"));
   }
   if (!adminEmail || accountEmail !== adminEmail) {
-    return res.status(403).send("Administrator access required.");
+    return res.status(403).type("html").send("<!doctype html><html lang='en'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Admin access required</title><body style='font-family:Arial,sans-serif;background:#f4f6fb;color:#172033;display:grid;min-height:100vh;place-items:center;margin:0;padding:20px;box-sizing:border-box'><main style='max-width:440px;background:white;padding:28px;border-radius:16px;box-shadow:0 8px 32px #17203318'><h2>Administrator access required</h2><p>The account currently signed in is not being recognized as the site administrator.</p><p><a href='/logout' style='display:inline-block;background:#172b58;color:white;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:bold'>Sign out and switch account</a></p><p><a href='/' style='color:#3155a6'>Return to sign in</a></p></main></body></html>");
   }
   return res.sendFile(path.join(__dirname, "admin.html"));
 });
