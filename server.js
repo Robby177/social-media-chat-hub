@@ -599,7 +599,7 @@ app.post("/api/connections/telegram", requireAuth, async (req, res) => {
 app.get("/api/meta/embedded-signup-config", requireAuth, (req, res) => {
   const appId = String(process.env.META_APP_ID || "").trim();
   const configId = String(process.env.META_EMBEDDED_SIGNUP_CONFIG_ID || "").trim();
-  if (!/^\\d{5,30}$/.test(appId) || !/^\\d{5,30}$/.test(configId)) {
+  if (!/^\d{5,30}$/.test(appId) || !/^\d{5,30}$/.test(configId)) {
     return res.status(503).json({ error: "WhatsApp one-click setup is not configured yet. The site administrator must add the Meta App ID and Embedded Signup Configuration ID." });
   }
   res.set("Cache-Control", "no-store");
@@ -611,10 +611,10 @@ app.post("/api/connections/whatsapp/embedded", requireAuth, async (req, res) => 
   const wabaId = String(req.body?.wabaId || "").trim();
   const appId = String(process.env.META_APP_ID || "").trim();
   const appSecret = String(process.env.META_APP_SECRET || "").trim();
-  if (!code || code.length > 10000 || !/^\\d{5,30}$/.test(phoneNumberId) || !/^\\d{5,30}$/.test(wabaId)) {
+  if (!code || code.length > 10000 || !/^\d{5,30}$/.test(phoneNumberId) || !/^\d{5,30}$/.test(wabaId)) {
     return res.status(400).json({ error: "Meta did not return complete WhatsApp account details. Please try connecting again." });
   }
-  if (!/^\\d{5,30}$/.test(appId) || !appSecret) {
+  if (!/^\d{5,30}$/.test(appId) || !appSecret) {
     return res.status(503).json({ error: "Meta Embedded Signup is not fully configured on this site yet." });
   }
   try {
