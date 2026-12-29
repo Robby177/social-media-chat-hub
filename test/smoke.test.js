@@ -186,7 +186,22 @@ test("application smoke tests", { concurrency: false }, async t => {
     const adminCookie = sessionCookie(adminRegister);
     const adminPage = await request("/admin-portal", {}, adminCookie);
     assert.equal(adminPage.status, 200);
-    assert.match(await adminPage.text(), /Workspace overview/);
+    assert.match(await adminPage.text(), /Confirm your password/);
+    const accessBeforeVerification = await request("/api/admin/access", {}, adminCookie);
+    assert.equal(accessBeforeVerification.status, 200);
+    assert.equal((await accessBeforeVerification.json()).verified, false);
+    const overviewBeforeVerification = await request("/api/admin/overview", {}, adminCookie);
+    assert.equal(overviewBeforeVerification.status, 401);
+    const wrongPassword = await request("/api/admin/reauth", {
+      method: "POST", body: JSON.stringify({ password: "wrong-password" })
+    }, adminCookie);
+    assert.equal(wrongPassword.status, 401);
+    const reauthenticated = await request("/api/admin/reauth", {
+      method: "POST", body: JSON.stringify({ password: "admin-secure-password-123" })
+    }, adminCookie);
+    assert.equal(reauthenticated.status, 200);
+    const accessAfterVerification = await request("/api/admin/access", {}, adminCookie);
+    assert.equal((await accessAfterVerification.json()).verified, true);
     const overview = await request("/api/admin/overview", {}, adminCookie);
     assert.equal(overview.status, 200);
     const data = await overview.json();
