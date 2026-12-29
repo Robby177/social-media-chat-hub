@@ -438,17 +438,74 @@ async function connectMeta(platform, token, phoneNumberId, wabaId) {
   toast((platformNames[platform] || platform) + " connected.");
   await loadConnections();
 }
+let whatsappSignupMessage = null;
+window.addEventListener("message", event => {
+  if (event.origin !== "https://www.facebook.com" && event.origin !== "https://web.facebook.com") return;
+  let payload = event.data;
+  if (typeof payload === "string") { try { payload = JSON.parse(payload); } catch { return; } }
+  if (payload?.type !== "WA_EMBEDDED_SIGNUP") return;
+  const data = payload.data || payload;
+  if (data.event === "FINISH" || data.event === "FINISH_ONLY_WABA") {
+    whatsappSignupMessage = {
+      phoneNumberId: String(data.phone_number_id || ""),
+      wabaId: String(data.waba_id || "")
+    };
+  } else if (data.event === "CANCEL") {
+    whatsappSignupMessage = { error: "You cancelled WhatsApp setup in Meta." };
+  } else if (data.event === "ERROR") {
+    whatsappSignupMessage = { error: "Meta could not complete WhatsApp setup. Please try again." };
+  }
+});
+function loadFacebookSdk() {
+  return new Promise((resolve, reject) => {
+    if (window.FB) return resolve(window.FB);
+    const existing = document.getElementById("facebook-jssdk");
+    if (existing) { existing.addEventListener("load", () => resolve(window.FB), { once: true }); existing.addEventListener("error", reject, { once: true }); return; }
+    window.fbAsyncInit = () => resolve(window.FB);
+    const script = document.createElement("script");
+    script.id = "facebook-jssdk";
+    script.src = "https://connect.facebook.net/en_US/sdk.js";
+    script.async = true;
+    script.defer = true;
+    script.onerror = reject;
+    document.head.appendChild(script);
+  });
+}
 $("whatsapp-connect-form").addEventListener("submit", async event => {
   event.preventDefault();
-  const button = event.currentTarget.querySelector("button");
+  const button = $("whatsapp-connect-button");
+  const help = $("whatsapp-connect-help");
   button.disabled = true;
+  whatsappSignupMessage = null;
   try {
-    await connectMeta("whatsapp", $("whatsapp-token").value.trim(), $("whatsapp-phone-id").value.trim(), $("whatsapp-waba-id").value.trim());
-    $("whatsapp-token").value = "";
-    $("whatsapp-phone-id").value = "";
-    $("whatsapp-waba-id").value = "";
-  } catch (error) { toast(error.message, true); }
-  finally { button.disabled = false; }
+    const config = await api("/api/meta/embedded-signup-config");
+    const FB = await loadFacebookSdk();
+    await new Promise((resolve, reject) => {
+      FB.init({ appId: config.appId, cookie: true, xfbml: false, version: "v27.0" });
+      FB.login(response => {
+        if (response?.authResponse?.code) return resolve(response.authResponse.code);
+        reject(new Error("Meta sign-in was cancelled or did not return authorization. Please try again."));
+      }, {
+        config_id: config.configId,
+        response_type: "code",
+        override_default_response_type: true,
+        extras: { featureType: "whatsapp_business_app_onboarding", sessionInfoVersion: "3" }
+      });
+      window.setTimeout(() => { if (!whatsappSignupMessage) help.textContent = "Finish the WhatsApp setup steps in the Meta window."; }, 1000);
+    }).then(async code => {
+      const deadline = Date.now() + 12000;
+      while (!whatsappSignupMessage && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 250));
+      if (!whatsappSignupMessage) throw new Error("Meta authorization finished, but account details were not received. Please try again and complete every step in the Meta window.");
+      if (whatsappSignupMessage.error) throw new Error(whatsappSignupMessage.error);
+      const result = await api("/api/connections/whatsapp/embedded", { method: "POST", body: JSON.stringify({ code, ...whatsappSignupMessage }) });
+      toast((result.connection?.displayName || "WhatsApp Business") + " connected.");
+      help.textContent = "Your WhatsApp Business account is connected.";
+      await loadConnections();
+    });
+  } catch (error) {
+    help.textContent = error.message;
+    toast(error.message, true);
+  } finally { button.disabled = false; }
 });
 $("instagram-connect-form").addEventListener("submit", async event => {
   event.preventDefault();
