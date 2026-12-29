@@ -596,6 +596,46 @@ app.post("/api/connections/telegram", requireAuth, async (req, res) => {
     res.status(201).json({ ok: true, connection: { platform: "telegram", displayName: "@" + (me.result.username || me.result.first_name || "Telegram bot") } });
   } catch (error) { res.status(400).json({ error: error.message }); }
 });
+app.get("/api/meta/embedded-signup-config", requireAuth, (req, res) => {
+  const appId = String(process.env.META_APP_ID || "").trim();
+  const configId = String(process.env.META_EMBEDDED_SIGNUP_CONFIG_ID || "").trim();
+  if (!/^\\d{5,30}$/.test(appId) || !/^\\d{5,30}$/.test(configId)) {
+    return res.status(503).json({ error: "WhatsApp one-click setup is not configured yet. The site administrator must add the Meta App ID and Embedded Signup Configuration ID." });
+  }
+  res.set("Cache-Control", "no-store");
+  res.json({ appId, configId });
+});
+app.post("/api/connections/whatsapp/embedded", requireAuth, async (req, res) => {
+  const code = String(req.body?.code || "").trim();
+  const phoneNumberId = String(req.body?.phoneNumberId || "").trim();
+  const wabaId = String(req.body?.wabaId || "").trim();
+  const appId = String(process.env.META_APP_ID || "").trim();
+  const appSecret = String(process.env.META_APP_SECRET || "").trim();
+  if (!code || code.length > 10000 || !/^\\d{5,30}$/.test(phoneNumberId) || !/^\\d{5,30}$/.test(wabaId)) {
+    return res.status(400).json({ error: "Meta did not return complete WhatsApp account details. Please try connecting again." });
+  }
+  if (!/^\\d{5,30}$/.test(appId) || !appSecret) {
+    return res.status(503).json({ error: "Meta Embedded Signup is not fully configured on this site yet." });
+  }
+  try {
+    const exchangeUrl = "https://graph.facebook.com/" + graphVersion + "/oauth/access_token?client_id=" + encodeURIComponent(appId) + "&client_secret=" + encodeURIComponent(appSecret) + "&code=" + encodeURIComponent(code);
+    const tokenData = await providerJson(await fetch(exchangeUrl, { signal: AbortSignal.timeout(15000) }), "Meta");
+    const token = String(tokenData.access_token || "");
+    if (!token || token.length > 10000) throw new Error("Meta did not return a valid connection token.");
+    const phone = await metaRequest("https://graph.facebook.com/" + graphVersion + "/" + encodeURIComponent(phoneNumberId) + "?fields=id,display_phone_number,verified_name,whatsapp_business_account", token);
+    const actualWabaId = String(phone.whatsapp_business_account?.id || "");
+    if (String(phone.id) !== phoneNumberId || actualWabaId !== wabaId) throw new Error("The WhatsApp account details returned by Meta did not match. Please repeat setup and select the correct business.");
+    const displayName = phone.verified_name || phone.display_phone_number || "WhatsApp Business";
+    await metaRequest("https://graph.facebook.com/" + graphVersion + "/" + encodeURIComponent(wabaId) + "/subscribed_apps", token, { method: "POST" });
+    db.prepare("INSERT INTO channel_connections(user_id,platform,account_id,display_name,encrypted_token,metadata_json) VALUES (?,?,?,?,?,?)")
+      .run(req.session.userId, "whatsapp", phoneNumberId, displayName, encrypt(token), JSON.stringify({ phoneNumberId, wabaId, displayPhoneNumber: phone.display_phone_number || "" }));
+    res.status(201).json({ ok: true, connection: { platform: "whatsapp", displayName } });
+  } catch (error) {
+    if (error.code === "23505" || String(error.code || "").includes("SQLITE_CONSTRAINT")) return res.status(409).json({ error: "This WhatsApp account is already connected to a Social Hub workspace." });
+    console.warn("WhatsApp Embedded Signup failed:", error.message);
+    res.status(400).json({ error: error.message });
+  }
+});
 app.post("/api/connections/meta", requireAuth, async (req, res) => {
   const platform = String(req.body?.platform || "");
   const token = String(req.body?.token || "").trim();
