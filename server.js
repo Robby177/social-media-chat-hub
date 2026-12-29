@@ -151,6 +151,10 @@ function requireAdmin(req, res, next) {
   if (!account || account.status !== "active" || !adminEmail || sessionEmail !== adminEmail) {
     return res.status(403).json({ error: "Administrator access required." });
   }
+  if (!req.session.adminReauthenticatedAt || Date.now() - req.session.adminReauthenticatedAt > 10 * 60 * 1000) {
+    delete req.session.adminReauthenticatedAt;
+    return res.status(401).json({ error: "Enter your administrator password to continue." });
+  }
   return next();
 }
 function verifyMetaSignature(req) {
@@ -423,9 +427,38 @@ app.get("/admin-portal", (req, res) => {
   if (!adminEmail || accountEmail !== adminEmail) {
     return res.status(403).type("html").send("<!doctype html><html lang='en'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Admin access required</title><body style='font-family:Arial,sans-serif;background:#f4f6fb;color:#172033;display:grid;min-height:100vh;place-items:center;margin:0;padding:20px;box-sizing:border-box'><main style='max-width:440px;background:white;padding:28px;border-radius:16px;box-shadow:0 8px 32px #17203318'><h2>Administrator access required</h2><p>The account currently signed in is not being recognized as the site administrator.</p><p><a href='/logout' style='display:inline-block;background:#172b58;color:white;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:bold'>Sign out and switch account</a></p><p><a href='/' style='color:#3155a6'>Return to sign in</a></p></main></body></html>");
   }
-  return res.sendFile(path.join(__dirname, "admin.html"));
+  delete req.session.adminReauthenticatedAt;
+  req.session.save(error => {
+    if (error) return res.status(500).send("Could not start secure administrator verification. Please refresh.");
+    res.set({ "Cache-Control": "no-store, private", "X-Robots-Tag": "noindex, nofollow, noarchive", "Referrer-Policy": "no-referrer" });
+    return res.sendFile(path.join(__dirname, "admin.html"));
+  });
 });
 app.get("/admin", (req, res) => res.redirect(301, "/admin-portal"));
+app.get("/api/admin/access", (req, res) => {
+  if (!req.session?.userId) return res.status(401).json({ error: "Sign in to your administrator account first." });
+  const adminEmail = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+  const account = db.prepare("SELECT email,status FROM users WHERE id=?").get(req.session.userId);
+  if (!account || account.status !== "active" || String(account.email || "").trim().toLowerCase() !== adminEmail) {
+    return res.status(403).json({ error: "This account is not authorized as the administrator." });
+  }
+  const verified = Boolean(req.session.adminReauthenticatedAt && Date.now() - req.session.adminReauthenticatedAt <= 10 * 60 * 1000);
+  res.set("Cache-Control", "no-store, private").json({ authorized: true, verified });
+});
+app.post("/api/admin/reauth", rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false }), (req, res) => {
+  if (!req.session?.userId) return res.status(401).json({ error: "Sign in to your administrator account first." });
+  const account = db.prepare("SELECT email,password_hash,status FROM users WHERE id=?").get(req.session.userId);
+  const adminEmail = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+  if (!account || account.status !== "active" || String(account.email || "").trim().toLowerCase() !== adminEmail) {
+    return res.status(403).json({ error: "This account is not authorized as the administrator." });
+  }
+  const password = String(req.body?.password || "");
+  if (!password || password.length > 200 || !verifyPassword(password, account.password_hash)) {
+    return res.status(401).json({ error: "Administrator password is incorrect." });
+  }
+  req.session.adminReauthenticatedAt = Date.now();
+  req.session.save(error => error ? res.status(500).json({ error: "Could not save administrator verification." }) : res.json({ ok: true }));
+});
 app.get("/api/admin/overview", requireAdmin, (req, res) => {
   const users = db.prepare("SELECT id,email,created_at,auto_reply_enabled,status,suspension_reason,suspended_at FROM users ORDER BY id DESC LIMIT 200").all();
   const channels = db.prepare("SELECT c.id,c.user_id,u.email,c.platform,c.display_name,c.status,c.created_at FROM channel_connections c JOIN users u ON u.id=c.user_id ORDER BY c.created_at DESC LIMIT 200").all();
